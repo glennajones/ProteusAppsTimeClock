@@ -1,0 +1,153 @@
+// Referenced from javascript_database blueprint - adapted for timeclock
+import { 
+  companies, sites, employees, punches,
+  type Company, type InsertCompany,
+  type Site, type InsertSite,
+  type Employee, type InsertEmployee,
+  type Punch, type InsertPunch
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, and, desc } from "drizzle-orm";
+
+export interface IStorage {
+  // Company operations
+  getCompany(id: number): Promise<Company | undefined>;
+  createCompany(company: InsertCompany): Promise<Company>;
+  
+  // Site operations
+  getSite(id: number): Promise<Site | undefined>;
+  getSitesByCompany(companyId: number): Promise<Site[]>;
+  createSite(site: InsertSite): Promise<Site>;
+  
+  // Employee operations
+  getEmployee(id: number): Promise<Employee | undefined>;
+  getEmployeeByEmail(email: string): Promise<Employee | undefined>;
+  getEmployeesByCompany(companyId: number): Promise<Employee[]>;
+  getActiveEmployees(companyId: number): Promise<Employee[]>;
+  createEmployee(employee: InsertEmployee): Promise<Employee>;
+  updateEmployee(id: number, data: Partial<Employee>): Promise<Employee | undefined>;
+  
+  // Punch operations
+  getPunch(id: number): Promise<Punch | undefined>;
+  getPunchesByEmployee(employeeId: number, limit?: number): Promise<Punch[]>;
+  getPunchesBySite(siteId: number, limit?: number): Promise<Punch[]>;
+  getLastPunchForEmployee(employeeId: number): Promise<Punch | undefined>;
+  createPunch(punch: InsertPunch): Promise<Punch>;
+}
+
+export class DatabaseStorage implements IStorage {
+  // Company operations
+  async getCompany(id: number): Promise<Company | undefined> {
+    const [company] = await db.select().from(companies).where(eq(companies.id, id));
+    return company || undefined;
+  }
+
+  async createCompany(insertCompany: InsertCompany): Promise<Company> {
+    const [company] = await db
+      .insert(companies)
+      .values(insertCompany)
+      .returning();
+    return company;
+  }
+
+  // Site operations
+  async getSite(id: number): Promise<Site | undefined> {
+    const [site] = await db.select().from(sites).where(eq(sites.id, id));
+    return site || undefined;
+  }
+
+  async getSitesByCompany(companyId: number): Promise<Site[]> {
+    return await db.select().from(sites).where(eq(sites.companyId, companyId));
+  }
+
+  async createSite(insertSite: InsertSite): Promise<Site> {
+    const [site] = await db
+      .insert(sites)
+      .values(insertSite)
+      .returning();
+    return site;
+  }
+
+  // Employee operations
+  async getEmployee(id: number): Promise<Employee | undefined> {
+    const [employee] = await db.select().from(employees).where(eq(employees.id, id));
+    return employee || undefined;
+  }
+
+  async getEmployeeByEmail(email: string): Promise<Employee | undefined> {
+    const [employee] = await db.select().from(employees).where(eq(employees.email, email));
+    return employee || undefined;
+  }
+
+  async getEmployeesByCompany(companyId: number): Promise<Employee[]> {
+    return await db.select().from(employees).where(eq(employees.companyId, companyId));
+  }
+
+  async getActiveEmployees(companyId: number): Promise<Employee[]> {
+    return await db
+      .select()
+      .from(employees)
+      .where(and(eq(employees.companyId, companyId), eq(employees.active, true)));
+  }
+
+  async createEmployee(insertEmployee: InsertEmployee): Promise<Employee> {
+    const [employee] = await db
+      .insert(employees)
+      .values(insertEmployee)
+      .returning();
+    return employee;
+  }
+
+  async updateEmployee(id: number, data: Partial<Employee>): Promise<Employee | undefined> {
+    const [employee] = await db
+      .update(employees)
+      .set(data)
+      .where(eq(employees.id, id))
+      .returning();
+    return employee || undefined;
+  }
+
+  // Punch operations
+  async getPunch(id: number): Promise<Punch | undefined> {
+    const [punch] = await db.select().from(punches).where(eq(punches.id, id));
+    return punch || undefined;
+  }
+
+  async getPunchesByEmployee(employeeId: number, limit: number = 100): Promise<Punch[]> {
+    return await db
+      .select()
+      .from(punches)
+      .where(eq(punches.employeeId, employeeId))
+      .orderBy(desc(punches.at))
+      .limit(limit);
+  }
+
+  async getPunchesBySite(siteId: number, limit: number = 100): Promise<Punch[]> {
+    return await db
+      .select()
+      .from(punches)
+      .where(eq(punches.siteId, siteId))
+      .orderBy(desc(punches.at))
+      .limit(limit);
+  }
+
+  async getLastPunchForEmployee(employeeId: number): Promise<Punch | undefined> {
+    const [punch] = await db
+      .select()
+      .from(punches)
+      .where(eq(punches.employeeId, employeeId))
+      .orderBy(desc(punches.at))
+      .limit(1);
+    return punch || undefined;
+  }
+
+  async createPunch(insertPunch: InsertPunch): Promise<Punch> {
+    const [punch] = await db
+      .insert(punches)
+      .values(insertPunch)
+      .returning();
+    return punch;
+  }
+}
+
+export const storage = new DatabaseStorage();
