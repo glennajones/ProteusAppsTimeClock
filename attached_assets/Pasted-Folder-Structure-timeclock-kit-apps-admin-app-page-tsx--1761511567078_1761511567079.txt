@@ -1,0 +1,353 @@
+Folder Structure
+timeclock‑kit/
+├── apps/
+│   ├── admin/
+│   │   ├── app/
+│   │   │   └── page.tsx
+│   │   ├── package.json
+│   │   └── tsconfig.json
+│   └── kiosk/
+│       ├── app/
+│       │   ├── api/
+│       │   │   └── kiosk/
+│       │   │       └── punch/route.ts
+│       │   └── page.tsx
+│       ├── package.json
+│       └── tsconfig.json
+├── packages/
+│   ├── core/
+│   │   ├── src/
+│   │   │   ├── db/
+│   │   │   │   └── schema.ts
+│   │   │   ├── rules.ts
+│   │   │   ├── index.ts
+│   │   └── package.json
+│   │   └── tsconfig.json
+│   └── ui/
+│       ├── src/
+│       │   └── ClockInWidget.tsx
+│       ├── package.json
+│       └── tsconfig.json
+├── .env.example
+├── drizzle.config.ts
+├── package.json
+├── turbo.json
+├── tsconfig.json
+└── README.md
+
+📋 Root package.json
+{
+  "name": "timeclock‑kit",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint"
+  },
+  "devDependencies": {
+    "turbo": "^1.10.0",
+    "typescript": "^5.2.2"
+  }
+}
+
+🧭 turbo.json
+{
+  "$schema": "https://turborepo.org/schema.json",
+  "pipeline": {
+    "dev": {
+      "cache": false,
+      "dependsOn": ["^dev"]
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "dist/**"]
+    },
+    "lint": {}
+  }
+}
+
+🧠 Root tsconfig.json
+{
+  "compilerOptions": {
+    "target": "es2016",
+    "lib": ["dom", "esnext"],
+    "module": "esnext",
+    "moduleResolution": "node",
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": ["packages/core/src/*"],
+      "@ui/*": ["packages/ui/src/*"]
+    },
+    "jsx": "preserve",
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noEmit": true
+  }
+}
+
+🗃 .env.example
+DATABASE_URL=postgres://user:pass@localhost:5432/timeclock
+
+📁 packages/core/src/db/schema.ts
+import {
+  pgTable,
+  serial,
+  varchar,
+  integer,
+  boolean,
+  timestamp,
+  numeric,
+} from 'drizzle-orm/pg-core';
+
+export const companies = pgTable('companies', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 128 }).notNull(),
+  logo_url: varchar('logo_url', { length: 255 }),
+  primary_color: varchar('primary_color', { length: 16 }),
+  secondary_color: varchar('secondary_color', { length: 16 }),
+});
+
+export const sites = pgTable('sites', {
+  id: serial('id').primaryKey(),
+  company_id: integer('company_id').notNull().references(() => companies.id),
+  name: varchar('name', { length: 128 }).notNull(),
+  tz: varchar('tz', { length: 64 }).notNull(),
+  address: varchar('address', { length: 255 }),
+  geofence_type: varchar('geofence_type', { length: 16 }).$type<'none'|'radius'|'polygon'>().notNull(),
+  geofence_center: varchar('geofence_center', { length: 255 }),
+  geofence_radius_m: numeric('geofence_radius_m'),
+  geofence_polygon: varchar('geofence_polygon', { length: 1000 }),
+});
+
+export const employees = pgTable('employees', {
+  id: serial('id').primaryKey(),
+  company_id: integer('company_id').notNull().references(() => companies.id),
+  display_name: varchar('display_name', { length: 64 }).notNull(),
+  email: varchar('email', { length: 128 }).notNull(),
+  pin_hash: varchar('pin_hash', { length: 128 }).notNull(),
+  role: varchar('role', { length: 16 }).$type<'employee'|'admin'|'payroll_admin'>().notNull(),
+  active: boolean('active').default(true),
+});
+
+export const punches = pgTable('punches', {
+  id: serial('id').primaryKey(),
+  employee_id: integer('employee_id').notNull().references(() => employees.id),
+  site_id: integer('site_id').notNull().references(() => sites.id),
+  type: varchar('type', { length: 16 }).$type<'IN'|'OUT'>().notNull(),
+  at: timestamp('at',{ withTimezone: true }).notNull(),
+  lat: numeric('lat'),
+  lng: numeric('lng'),
+  device_id: varchar('device_id', { length: 128 }),
+});
+
+📁 packages/core/src/rules.ts
+export function roundPunch(date: Date): Date {
+  return new Date(Math.round(date.getTime() / 60000) * 60000);
+}
+
+export function openShiftForEmployee(employeeId: number, punches: {employee_id:number, type:'IN'|'OUT'}[]): boolean {
+  const last = punches
+    .filter(p => p.employee_id === employeeId)
+    .slice(-1)[0];
+  return last?.type === 'IN';
+}
+
+export function applyPunch(currentStateIsIn: boolean, punchType: 'IN'|'OUT'): boolean {
+  if (!currentStateIsIn && punchType === 'IN') return true;
+  if (currentStateIsIn && punchType === 'OUT') return false;
+  throw new Error('Invalid punch sequence');
+}
+
+📁 packages/core/src/index.ts
+export * from './db/schema';
+export * from './rules';
+
+📁 packages/ui/src/ClockInWidget.tsx
+import React from 'react';
+
+export interface ClockInWidgetProps {
+  onPunch: (type: 'IN' | 'OUT') => void;
+}
+
+export const ClockInWidget: React.FC<ClockInWidgetProps> = ({ onPunch }) => {
+  return (
+    <div className="bg-white rounded shadow p-4">
+      <button
+        className="w-full text-lg p-4 bg-green-600 text-white mb-2"
+        onClick={() => onPunch('IN')}
+      >
+        Clock In
+      </button>
+      <button
+        className="w-full text-lg p-4 bg-red-600 text-white"
+        onClick={() => onPunch('OUT')}
+      >
+        Clock Out
+      </button>
+    </div>
+  );
+};
+
+📁 apps/kiosk/package.json
+{
+  "name": "timeclock‑kiosk",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "13.4.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  }
+}
+
+📁 apps/kiosk/tsconfig.json
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "preserve"
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules"]
+}
+
+📁 apps/kiosk/app/api/kiosk/punch/route.ts
+import { NextRequest } from 'next/server';
+
+export async function POST(req: NextRequest) {
+  const body = await req.json();
+  const { employeeId, siteId, type } = body;
+
+  // TODO: Replace this stub with actual DB call using packages/core schema
+  console.log(`Punch: ${type} for employee ${employeeId} at site ${siteId}`);
+  
+  return new Response(JSON.stringify({ success: true }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+📁 apps/kiosk/app/page.tsx
+'use client';
+
+import React from 'react';
+import { ClockInWidget } from '@ui/ClockInWidget';
+
+export default function KioskHome() {
+  const handlePunch = async (type: 'IN' | 'OUT') => {
+    await fetch('/api/kiosk/punch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        employeeId: 1,
+        siteId: 1,
+        type
+      }),
+    });
+    alert(`Punch ${type} sent!`);
+  };
+
+  return (
+    <div className="p-8">
+      <h1 className="text-2xl font-bold mb-4">Kiosk TimeClock</h1>
+      <ClockInWidget onPunch={handlePunch} />
+    </div>
+  );
+}
+
+📁 apps/admin/package.json
+{
+  "name": "timeclock‑admin",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "13.4.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  }
+}
+
+📁 apps/admin/tsconfig.json
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "preserve"
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules"]
+}
+
+📁 apps/admin/app/page.tsx
+export default function AdminHome() {
+  return (
+    <main className="p-8">
+      <h1 className="text-2xl font-bold">Admin Portal Coming Soon</h1>
+    </main>
+  );
+}
+
+🧾 drizzle.config.ts
+import type { Config } from 'drizzle-kit';
+import * as schema from './packages/core/src/db/schema';
+
+export default {
+  schema,
+  out: './migrations',
+  driver: 'pg',
+  dbCredentials: {
+    connectionString: process.env.DATABASE_URL ?? ''
+  }
+} satisfies Config;
+
+📝 README.md
+# TimeClock Kit (Entry Tier)
+
+This monorepo provides a standalone or embeddable Time Clock system.
+
+## Apps
+- `apps/kiosk`: PWA style punch kiosk for tablets
+- `apps/admin`: Admin portal (WIP)
+
+## Packages
+- `packages/core`: DB schema and rules engine
+- `packages/ui`: Reusable UI components (e.g. ClockInWidget)
+
+## Dev
+```bash
+npm install
+npm run dev
+
+Env
+
+Copy .env.example → .env and set your Postgres connection.
+
+Punch Example
+
+Open apps/kiosk in browser → click Clock In/Out → logs API call.
+
+
+---
+
+## ✅ Instructions
+1. Create a new Replit project (or import into your environment) with root `timeclock‑kit`.  
+2. Create the folders/files as per structure above and paste each file’s contents.  
+3. Copy `.env.example` to `.env` and set `DATABASE_URL`.  
+4. Run in root:  
+   ```bash
+   npm install
+   npm run dev
