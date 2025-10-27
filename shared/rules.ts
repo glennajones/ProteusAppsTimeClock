@@ -177,3 +177,169 @@ export function validateGeofence(
 
   return { valid: false, error: "Unknown geofence type" };
 }
+
+/**
+ * Calculate hours worked from punch pairs
+ * Returns total hours as a decimal (e.g., 8.5 for 8 hours 30 minutes)
+ */
+export function calculateHoursFromPunches(
+  punches: Array<{ type: "IN" | "OUT"; at: Date | string }>
+): number {
+  if (punches.length === 0) return 0;
+
+  let totalMilliseconds = 0;
+  let lastIn: Date | null = null;
+
+  for (const punch of punches) {
+    const punchTime = typeof punch.at === "string" ? new Date(punch.at) : punch.at;
+
+    if (punch.type === "IN") {
+      lastIn = punchTime;
+    } else if (punch.type === "OUT" && lastIn) {
+      const duration = punchTime.getTime() - lastIn.getTime();
+      totalMilliseconds += duration;
+      lastIn = null;
+    }
+  }
+
+  // If still clocked in, count time until now
+  if (lastIn) {
+    const duration = new Date().getTime() - lastIn.getTime();
+    totalMilliseconds += duration;
+  }
+
+  // Convert milliseconds to hours
+  return totalMilliseconds / (1000 * 60 * 60);
+}
+
+/**
+ * Get start and end of today in a given timezone
+ */
+export function getTodayRange(tz: string): { start: Date; end: Date } {
+  const now = new Date();
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  
+  const parts = formatter.formatToParts(now);
+  const year = parseInt(parts.find(p => p.type === "year")!.value);
+  const month = parseInt(parts.find(p => p.type === "month")!.value) - 1;
+  const day = parseInt(parts.find(p => p.type === "day")!.value);
+  
+  const start = new Date(Date.UTC(year, month, day));
+  const end = new Date(Date.UTC(year, month, day, 23, 59, 59, 999));
+  
+  return { start, end };
+}
+
+/**
+ * Get start and end of current week based on weekStartDay
+ */
+export function getWeekRange(weekStartDay: number, tz: string): { start: Date; end: Date } {
+  const now = new Date();
+  const currentDay = now.getDay();
+  
+  // Calculate days difference to week start
+  let daysToSubtract = currentDay - weekStartDay;
+  if (daysToSubtract < 0) daysToSubtract += 7;
+  
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() - daysToSubtract);
+  weekStart.setHours(0, 0, 0, 0);
+  
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 6);
+  weekEnd.setHours(23, 59, 59, 999);
+  
+  return { start: weekStart, end: weekEnd };
+}
+
+/**
+ * Get start and end of current pay period
+ */
+export function getPayPeriodRange(
+  payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly",
+  payPeriodStartDate: Date,
+  weekStartDay: number
+): { start: Date; end: Date } {
+  const now = new Date();
+  
+  if (payPeriodType === "weekly") {
+    return getWeekRange(weekStartDay, "UTC");
+  }
+  
+  if (payPeriodType === "bi-weekly") {
+    const startDate = new Date(payPeriodStartDate);
+    const daysSinceStart = Math.floor((now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+    const periodNumber = Math.floor(daysSinceStart / 14);
+    
+    const periodStart = new Date(startDate);
+    periodStart.setDate(startDate.getDate() + (periodNumber * 14));
+    periodStart.setHours(0, 0, 0, 0);
+    
+    const periodEnd = new Date(periodStart);
+    periodEnd.setDate(periodStart.getDate() + 13);
+    periodEnd.setHours(23, 59, 59, 999);
+    
+    return { start: periodStart, end: periodEnd };
+  }
+  
+  if (payPeriodType === "semi-monthly") {
+    const currentDate = now.getDate();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    
+    if (currentDate <= 15) {
+      return {
+        start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
+        end: new Date(currentYear, currentMonth, 15, 23, 59, 59, 999),
+      };
+    } else {
+      const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      return {
+        start: new Date(currentYear, currentMonth, 16, 0, 0, 0),
+        end: new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999),
+      };
+    }
+  }
+  
+  if (payPeriodType === "monthly") {
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    
+    return {
+      start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
+      end: new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999),
+    };
+  }
+  
+  // Fallback to current month
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+  return {
+    start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
+    end: new Date(currentYear, currentMonth + 1, 0, 23, 59, 59, 999),
+  };
+}
+
+/**
+ * Format hours as "X.XX hrs" or "Xh XXm"
+ */
+export function formatHours(hours: number, showMinutes = true): string {
+  if (!showMinutes) {
+    return `${hours.toFixed(2)} hrs`;
+  }
+  
+  const wholeHours = Math.floor(hours);
+  const minutes = Math.round((hours - wholeHours) * 60);
+  
+  if (minutes === 0) {
+    return `${wholeHours}h`;
+  }
+  
+  return `${wholeHours}h ${minutes}m`;
+}

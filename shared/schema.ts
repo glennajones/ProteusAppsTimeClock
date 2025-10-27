@@ -11,6 +11,9 @@ export const companies = pgTable("companies", {
   primaryColor: varchar("primary_color", { length: 16 }),
   secondaryColor: varchar("secondary_color", { length: 16 }),
   authMethod: varchar("auth_method", { length: 32 }).$type<"pin" | "face_recognition">().notNull().default("pin"),
+  payPeriodType: varchar("pay_period_type", { length: 16 }).$type<"weekly" | "bi-weekly" | "semi-monthly" | "monthly">().notNull().default("bi-weekly"),
+  payPeriodStartDate: timestamp("pay_period_start_date", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  weekStartDay: integer("week_start_day").notNull().default(0), // 0 = Sunday, 1 = Monday, etc.
 });
 
 // Sites table
