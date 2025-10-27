@@ -71,6 +71,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // POST /api/kiosk/verify-face - Verify employee by face recognition
+  app.post("/api/kiosk/verify-face", async (req, res) => {
+    try {
+      const { faceImageData, siteId } = req.body;
+
+      if (!faceImageData) {
+        return res.status(400).json({ message: "Face image is required" });
+      }
+
+      if (!siteId) {
+        return res.status(400).json({ message: "Site ID is required" });
+      }
+
+      // Get site to find company
+      const site = await storage.getSite(siteId);
+      if (!site) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+
+      // Get all active employees for this company
+      const activeEmployees = await storage.getActiveEmployees(site.companyId);
+
+      // Find employee with matching face
+      let matchedEmployee = null;
+      let highestScore = 0;
+
+      for (const employee of activeEmployees) {
+        if (!employee.faceTemplateUrl) {
+          continue; // Skip employees not enrolled for face recognition
+        }
+
+        const similarityScore = compareFaceImages(faceImageData, employee.faceTemplateUrl);
+        
+        if (similarityScore > highestScore && similarityScore >= 0.8) {
+          highestScore = similarityScore;
+          matchedEmployee = employee;
+        }
+      }
+
+      if (!matchedEmployee) {
+        return res.status(401).json({ message: "Face not recognized. Please try again or contact admin." });
+      }
+
+      res.json({ employee: matchedEmployee });
+    } catch (error: any) {
+      console.error("Face verification error:", error);
+      res.status(400).json({ message: error.message || "Verification failed" });
+    }
+  });
+
   // POST /api/kiosk/punch - Record a punch
   app.post("/api/kiosk/punch", async (req, res) => {
     try {

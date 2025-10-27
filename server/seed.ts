@@ -34,11 +34,29 @@ async function seed() {
 
     console.log("✅ Created site:", site.name);
 
-    // Create test employees with different PINs
+    // Create test employees with PINs and face templates
     const testEmployees = [
-      { name: "John Smith", email: "john@demo.com", pin: "1234", role: "employee" as const },
-      { name: "Jane Doe", email: "jane@demo.com", pin: "5678", role: "employee" as const },
-      { name: "Admin User", email: "admin@demo.com", pin: "9999", role: "admin" as const },
+      { 
+        name: "John Smith", 
+        email: "john@demo.com", 
+        pin: "1234", 
+        role: "employee" as const,
+        faceTemplate: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD" // Sample face template for testing
+      },
+      { 
+        name: "Jane Doe", 
+        email: "jane@demo.com", 
+        pin: "5678", 
+        role: "employee" as const,
+        faceTemplate: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAE" // Different face template
+      },
+      { 
+        name: "Admin User", 
+        email: "admin@demo.com", 
+        pin: "9999", 
+        role: "admin" as const,
+        faceTemplate: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAF" // Different face template
+      },
     ];
 
     for (const emp of testEmployees) {
@@ -51,12 +69,13 @@ async function seed() {
           displayName: emp.name,
           email: emp.email,
           pinHash,
+          faceTemplateUrl: emp.faceTemplate,
           role: emp.role,
           active: true,
         })
         .returning();
 
-      console.log(`✅ Created employee: ${employee.displayName} (PIN: ${emp.pin})`);
+      console.log(`✅ Created employee: ${employee.displayName} (PIN: ${emp.pin}, Face: enrolled)`);
     }
 
     console.log("\n🎉 Seeding completed successfully!");
