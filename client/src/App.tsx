@@ -9,6 +9,8 @@ import AdminEmployees from "@/pages/admin-employees";
 import AdminPunches from "@/pages/admin-punches";
 import AdminReports from "@/pages/admin-reports";
 import AdminSettings from "@/pages/admin-settings";
+import EmployeeLogin from "@/pages/employee-login";
+import EmployeeDashboard from "@/pages/employee-dashboard";
 import { AdminLayout } from "@/components/admin-layout";
 import NotFound from "@/pages/not-found";
 
@@ -17,6 +19,8 @@ function Router() {
     <Switch>
       <Route path="/" component={KioskPage} />
       <Route path="/kiosk" component={KioskPage} />
+      <Route path="/employee/login" component={EmployeeLogin} />
+      <Route path="/employee/dashboard" component={EmployeeDashboard} />
       <Route path="/admin/login" component={AdminLogin} />
       <Route path="/admin/employees">
         <AdminLayout>

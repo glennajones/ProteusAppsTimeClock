@@ -1,0 +1,265 @@
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { formatPunchTime, formatPunchDateTime, formatHours } from "@shared/rules";
+import type { Employee, Punch } from "@shared/schema";
+
+type DashboardData = {
+  currentlyIn: boolean;
+  hours: {
+    daily: number;
+    weekly: number;
+    payPeriod: number;
+  };
+  periods: {
+    week: {
+      start: string;
+      end: string;
+    };
+    payPeriod: {
+      start: string;
+      end: string;
+      type: "weekly" | "bi-weekly" | "semi-monthly" | "monthly";
+    };
+  };
+  recentPunches: Punch[];
+};
+
+export default function EmployeeDashboardPage() {
+  const { toast } = useToast();
+
+  // Fetch current employee
+  const { data: employeeData, isLoading: isLoadingEmployee } = useQuery<{ employee: Employee }>({
+    queryKey: ["/api/employee/me"],
+  });
+
+  // Fetch dashboard data
+  const { data: dashboard, isLoading: isLoadingDashboard } = useQuery<DashboardData>({
+    queryKey: ["/api/employee/dashboard"],
+    refetchInterval: 60000, // Refresh every minute to update hours
+  });
+
+  // Punch mutation
+  const punchMutation = useMutation({
+    mutationFn: async (type: "IN" | "OUT") => {
+      const response = await apiRequest("POST", "/api/employee/punch", {
+        type,
+        siteId: 1, // Default site for MVP
+      });
+      return await response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/employee/dashboard"] });
+      toast({
+        title: "Success",
+        description: "Punch recorded successfully",
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to record punch",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Logout mutation
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("POST", "/api/employee/logout", {});
+    },
+    onSuccess: () => {
+      window.location.href = "/employee/login";
+    },
+  });
+
+  if (isLoadingEmployee || isLoadingDashboard) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <p className="text-muted-foreground">Loading...</p>
+      </div>
+    );
+  }
+
+  const employee = employeeData?.employee;
+  const currentlyIn = dashboard?.currentlyIn || false;
+
+  return (
+    <div className="min-h-screen bg-background p-4">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold" data-testid="text-employee-name">
+              {employee?.displayName}
+            </h1>
+            <p className="text-muted-foreground">Employee Dashboard</p>
+          </div>
+          <Button
+            variant="ghost"
+            onClick={() => logoutMutation.mutate()}
+            disabled={logoutMutation.isPending}
+            data-testid="button-logout"
+          >
+            <LogOut className="mr-2 h-4 w-4" />
+            Logout
+          </Button>
+        </div>
+
+        {/* Current Status & Clock In/Out */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Time Clock</CardTitle>
+            <CardDescription>Clock in and out for your shift</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* Current Status */}
+            <div className="flex items-center gap-3 p-4 rounded-lg bg-muted">
+              <div className="h-12 w-12 rounded-full bg-background flex items-center justify-center">
+                {currentlyIn ? (
+                  <CheckCircle2 className="h-6 w-6 text-primary" />
+                ) : (
+                  <XCircle className="h-6 w-6 text-muted-foreground" />
+                )}
+              </div>
+              <div>
+                <p className="text-sm font-medium">Current Status</p>
+                <p className="text-xl font-bold" data-testid="text-status">
+                  {currentlyIn ? "Clocked In" : "Clocked Out"}
+                </p>
+              </div>
+            </div>
+
+            {/* Clock In/Out Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Button
+                size="lg"
+                variant={currentlyIn ? "secondary" : "default"}
+                className="h-16 text-lg"
+                onClick={() => punchMutation.mutate("IN")}
+                disabled={currentlyIn || punchMutation.isPending}
+                data-testid="button-clock-in"
+              >
+                <Clock className="mr-2 h-5 w-5" />
+                Clock In
+              </Button>
+
+              <Button
+                size="lg"
+                variant={!currentlyIn ? "secondary" : "destructive"}
+                className="h-16 text-lg"
+                onClick={() => punchMutation.mutate("OUT")}
+                disabled={!currentlyIn || punchMutation.isPending}
+                data-testid="button-clock-out"
+              >
+                <Clock className="mr-2 h-5 w-5" />
+                Clock Out
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Hours Summary */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Daily Hours */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Clock className="h-4 w-4" />
+                Today
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold" data-testid="text-daily-hours">
+                {formatHours(dashboard?.hours.daily || 0)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {new Date().toLocaleDateString()}
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Weekly Hours */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Calendar className="h-4 w-4" />
+                This Week
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold" data-testid="text-weekly-hours">
+                {formatHours(dashboard?.hours.weekly || 0)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {dashboard?.periods.week.start && new Date(dashboard.periods.week.start).toLocaleDateString()} - {dashboard?.periods.week.end && new Date(dashboard.periods.week.end).toLocaleDateString()}
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Pay Period Hours */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <TrendingUp className="h-4 w-4" />
+                Pay Period
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold" data-testid="text-payperiod-hours">
+                {formatHours(dashboard?.hours.payPeriod || 0)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {dashboard?.periods.payPeriod.start && new Date(dashboard.periods.payPeriod.start).toLocaleDateString()} - {dashboard?.periods.payPeriod.end && new Date(dashboard.periods.payPeriod.end).toLocaleDateString()}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Recent Punches */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Recent Punches</CardTitle>
+            <CardDescription>Your last 10 clock in/out records</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {dashboard?.recentPunches && dashboard.recentPunches.length > 0 ? (
+              <div className="space-y-2">
+                {dashboard.recentPunches.map((punch, index) => (
+                  <div
+                    key={punch.id}
+                    className="flex items-center justify-between p-3 rounded-lg bg-muted"
+                    data-testid={`punch-${index}`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`h-2 w-2 rounded-full ${punch.type === "IN" ? "bg-primary" : "bg-muted-foreground"}`} />
+                      <div>
+                        <p className="font-medium">
+                          {punch.type === "IN" ? "Clock In" : "Clock Out"}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {formatPunchDateTime(new Date(punch.at))}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-lg font-semibold">
+                      {formatPunchTime(new Date(punch.at))}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-center text-muted-foreground py-8">
+                No punches recorded yet
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
