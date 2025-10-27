@@ -1,8 +1,8 @@
-# TimeClock Kit - Tier 2 (Geofencing)
+# TimeClock Kit - Tier 4 (Employee Self-Service Portal)
 
 ## Overview
 
-TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project is currently at Tier 2, with an Admin Portal (Tier 3) in progress and future plans for shift rules, payroll export, and advanced reporting.
+TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 4, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), and Employee Self-Service Portal (Tier 4). Future plans include shift rules, payroll export, and advanced reporting.
 
 ## User Preferences
 
@@ -49,6 +49,26 @@ Employs multi-layer validation (Zod schemas, business rules, database constraint
 ### Admin Portal (Tier 3)
 
 The Admin Portal provides secure web-based access for managing employees, viewing punch history, and accessing reports. It features employee management (create, update, list employees), punch history viewing with filters, and placeholder sections for reports and settings. It uses session-based authentication with Express-session (httpOnly cookies, sameSite=lax CSRF protection, 24-hour expiration) and requires admin or payroll_admin role for access.
+
+### Employee Self-Service Portal (Tier 4)
+
+The Employee Self-Service Portal provides a unified dashboard where employees can view their hours, check their clock status, and clock in/out from any web browser. **Key features**:
+
+**Authentication**: PIN-based login with dedicated employee session management (separate from kiosk and admin sessions).
+
+**Unified Dashboard UX**: Single-screen interface displaying:
+- Current clock status (Clocked In / Clocked Out)
+- Clock In/Out buttons with smart enabling (can't clock in twice)
+- Hours statistics: Daily, Weekly, and Pay Period totals
+- Recent punch history (last 10 punches)
+
+**Pay Period Support**: Configurable at company level with four types (weekly, bi-weekly, semi-monthly, monthly), including anchor date and week start day configuration.
+
+**Hours Calculation**: Automated calculation logic pairs IN/OUT punches, calculates duration, and sums for different time periods (daily, weekly, pay period). All calculations respect timezone settings and round to nearest minute.
+
+**Portal-Based Punching**: Employees can clock in/out directly from the portal without geolocation requirements (unlike kiosk mode). This allows remote workers or employees without access to the physical kiosk to track their time.
+
+**Auto-Refresh**: Dashboard hours refresh every 60 seconds to keep displayed data current.
 
 ## External Dependencies
 
