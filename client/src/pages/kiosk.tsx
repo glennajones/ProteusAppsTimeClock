@@ -415,13 +415,15 @@ export default function KioskPage() {
                 variant="outline"
                 className="w-full h-20 text-xl font-semibold"
                 onClick={() => {
-                  // Navigate to admin login and auto-login with stored session
+                  // Store admin info in localStorage for UI purposes
+                  // (Backend session was already created during PIN verification)
                   localStorage.setItem("admin", JSON.stringify({
                     id: verifiedEmployee.id,
                     displayName: verifiedEmployee.displayName,
                     email: verifiedEmployee.email,
                     role: verifiedEmployee.role,
                   }));
+                  // Navigate to admin panel
                   window.location.href = "/admin/employees";
                 }}
                 data-testid="button-choose-admin"

@@ -72,6 +72,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Invalid PIN" });
       }
 
+      // If employee is admin, also create admin session for seamless admin panel access
+      if (matchedEmployee.role === "admin" || matchedEmployee.role === "payroll_admin") {
+        req.session.adminId = matchedEmployee.id;
+        req.session.adminRole = matchedEmployee.role;
+      }
+
       res.json({ employee: matchedEmployee });
     } catch (error: any) {
       console.error("PIN verification error:", error);
@@ -120,6 +126,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (!matchedEmployee) {
         return res.status(401).json({ message: "Face not recognized. Please try again or contact admin." });
+      }
+
+      // If employee is admin, also create admin session for seamless admin panel access
+      if (matchedEmployee.role === "admin" || matchedEmployee.role === "payroll_admin") {
+        req.session.adminId = matchedEmployee.id;
+        req.session.adminRole = matchedEmployee.role;
       }
 
       res.json({ employee: matchedEmployee });
