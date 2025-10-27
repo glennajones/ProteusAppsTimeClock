@@ -6,7 +6,7 @@ async function seed() {
   console.log("🌱 Seeding database...");
 
   try {
-    // Create a test company
+    // Create a test company with PIN authentication
     const [company] = await db
       .insert(companies)
       .values({
@@ -14,10 +14,11 @@ async function seed() {
         logoUrl: null,
         primaryColor: "#2563eb",
         secondaryColor: "#1e40af",
+        authMethod: "pin",
       })
       .returning();
 
-    console.log("✅ Created company:", company.name);
+    console.log("✅ Created company:", company.name, "(Auth: PIN)");
 
     // Create a test site
     const [site] = await db
