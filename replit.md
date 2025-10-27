@@ -5,10 +5,9 @@
 TimeClock Kit is a portable, production-ready time clock system designed for workforce management. The application provides a kiosk interface for employees to clock in/out using PIN authentication, with full data persistence and punch tracking. Built as a standalone kit that can be integrated into existing PostgreSQL/Drizzle applications, it serves businesses needing basic time tracking with advanced features.
 
 **Current Tier Status:**
-- ✅ Entry Tier: PIN-based kiosk interface with punch tracking
-- ✅ Tier 2 (In Progress): Geofencing validation with GPS capture
-- 🔄 Tier 2 (Pending): Photo capture, admin portal
-- 📋 Tier 3 (Planned): Shift rules, payroll export
+- ✅ Entry Tier: Kiosk interface with punch tracking
+- ✅ Tier 2 (Complete): Geofencing validation with GPS capture, Dual authentication methods (PIN OR Face Recognition)
+- 📋 Tier 3 (Planned): Admin portal, shift rules, payroll export
 
 ## User Preferences
 
@@ -37,30 +36,48 @@ Preferred communication style: Simple, everyday language.
 - Automatic timestamp handling with rounding to nearest minute
 
 **Key Tables**:
-- `companies`: Organization information with branding (logo, colors)
+- `companies`: Organization information with branding (logo, colors) and `authMethod` configuration
 - `sites`: Work locations with timezone and geofence configuration
-- `employees`: User accounts with PIN authentication and role-based access
-- `punches`: Time clock records with timestamps, location data, and device tracking
+- `employees`: User accounts with PIN hashes, optional `faceTemplateUrl` for face recognition, and role-based access
+- `punches`: Time clock records with timestamps and location data (no photo storage - photos only for authentication enrollment)
 
 ### Authentication & Authorization
 
-**PIN-Based Authentication**: Chose 4-digit PIN system for kiosk usability over traditional password authentication.
+**Dual Authentication System**: Companies choose ONE authentication method - mutually exclusive options.
 
+**Company-Level Configuration**:
+- `authMethod` field on companies table determines authentication mode
+- Options: `"pin"` or `"face_recognition"`
+- Default: `"pin"` for backward compatibility
+
+**PIN Authentication Mode**:
+- 4-digit PIN system for kiosk usability
 - Bcrypt password hashing for PIN security (10 rounds)
-- No session management in Entry Tier (stateless verification per punch)
-- Role system prepared (`employee`, `admin`, `payroll_admin`) for future admin portal
-- Employee verification through database lookup with hash comparison
+- Touch-optimized numeric keypad
+- No camera usage in this mode
 
-**Rationale**: Touch-optimized numeric keypad is faster and more reliable on kiosk devices than full keyboard input. PIN authentication provides adequate security for time tracking while maintaining user experience.
+**Face Recognition Mode**:
+- Employees enrolled with face template (stored as base64 image in `faceTemplateUrl`)
+- Live camera capture for verification
+- Simple image comparison (80% similarity threshold)
+- Placeholder for production Azure Face API integration
+
+**Shared Features**:
+- No session management (stateless verification per punch)
+- Role system: `employee`, `admin`, `payroll_admin`
+- Employee verification via database lookup
+
+**Rationale**: Different businesses have different needs - some prefer PIN for simplicity, others prefer face recognition for security and touchless operation. Mutual exclusivity ensures clear, consistent authentication flow.
 
 ### API Design
 
 **RESTful Endpoints**: Simple, purpose-specific endpoints for kiosk operations.
 
 Current Routes:
-- `POST /api/kiosk/verify-pin`: Validates employee PIN and returns employee data
-- `POST /api/kiosk/punch`: Records clock in/out with GPS validation and geofencing
-- `GET /api/sites/:id`: Returns site configuration including geofence settings
+- `POST /api/kiosk/verify-pin`: Validates employee PIN and returns employee data (PIN mode)
+- `POST /api/kiosk/verify-face`: Validates employee face and returns employee data (Face mode)
+- `POST /api/kiosk/punch`: Records clock in/out with auth re-verification and geofencing
+- `GET /api/sites/:id`: Returns site configuration including authMethod and geofence settings
 - `GET /api/employees/:id/status`: Returns employee clock status and last punch
 
 **Request Validation**: Zod schemas validate all incoming data for type safety and security.
