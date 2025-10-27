@@ -17,6 +17,7 @@ export default function KioskPage() {
   const [pin, setPin] = useState("");
   const [siteId] = useState(1); // Default site for MVP
   const [verifiedEmployee, setVerifiedEmployee] = useState<Employee | null>(null);
+  const [showAdminChoice, setShowAdminChoice] = useState(false); // New state for admin choice screen
   const [showSuccess, setShowSuccess] = useState(false);
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
   const [capturedFaceImage, setCapturedFaceImage] = useState<string | null>(null);
@@ -55,6 +56,11 @@ export default function KioskPage() {
     onSuccess: (data: { employee: Employee }) => {
       setVerifiedEmployee(data.employee);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
+      
+      // Check if employee is admin - if so, show choice screen
+      if (data.employee.role === "admin" || data.employee.role === "payroll_admin") {
+        setShowAdminChoice(true);
+      }
     },
     onError: () => {
       toast({
@@ -79,6 +85,11 @@ export default function KioskPage() {
       setVerifiedEmployee(data.employee);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       stopCamera(); // Stop camera after successful verification
+      
+      // Check if employee is admin - if so, show choice screen
+      if (data.employee.role === "admin" || data.employee.role === "payroll_admin") {
+        setShowAdminChoice(true);
+      }
     },
     onError: () => {
       toast({
@@ -363,6 +374,78 @@ export default function KioskPage() {
             </p>
           </CardContent>
         </Card>
+      </div>
+    );
+  }
+
+  // Admin choice screen (for admin users after verification)
+  if (showAdminChoice && verifiedEmployee) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <Card className="shadow-xl">
+            <CardHeader className="text-center pb-6">
+              <div className="flex justify-center mb-4">
+                <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
+                  <CheckCircle2 className="h-8 w-8 text-primary" />
+                </div>
+              </div>
+              <CardTitle className="text-2xl font-bold">Welcome, {verifiedEmployee.displayName}</CardTitle>
+              <p className="text-muted-foreground mt-2">
+                Choose an option to continue
+              </p>
+            </CardHeader>
+            
+            <CardContent className="space-y-4">
+              {/* Clock In/Out Option */}
+              <Button
+                size="lg"
+                variant="default"
+                className="w-full h-20 text-xl font-semibold"
+                onClick={() => setShowAdminChoice(false)}
+                data-testid="button-choose-kiosk"
+              >
+                <Clock className="mr-3 h-6 w-6" />
+                Clock In / Out
+              </Button>
+              
+              {/* Admin Panel Option */}
+              <Button
+                size="lg"
+                variant="outline"
+                className="w-full h-20 text-xl font-semibold"
+                onClick={() => {
+                  // Navigate to admin login and auto-login with stored session
+                  localStorage.setItem("admin", JSON.stringify({
+                    id: verifiedEmployee.id,
+                    displayName: verifiedEmployee.displayName,
+                    email: verifiedEmployee.email,
+                    role: verifiedEmployee.role,
+                  }));
+                  window.location.href = "/admin/employees";
+                }}
+                data-testid="button-choose-admin"
+              >
+                <svg className="mr-3 h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                Admin Panel
+              </Button>
+              
+              {/* Different User Button */}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full mt-4"
+                onClick={resetKiosk}
+                data-testid="button-different-user"
+              >
+                Different User
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
