@@ -288,13 +288,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST /api/admin/login - Admin PIN authentication
   app.post("/api/admin/login", async (req, res) => {
     try {
-      const { pin, companyId } = req.body;
+      const { pin } = req.body;
 
-      if (!pin || !companyId) {
-        return res.status(400).json({ message: "PIN and company ID required" });
+      if (!pin) {
+        return res.status(400).json({ message: "PIN required" });
       }
 
-      // Get all active employees for this company
+      // Single-tenant: Get all active employees from the only company
+      const companyId = 1;
       const activeEmployees = await storage.getActiveEmployees(companyId);
 
       // Find employee with matching PIN and admin role
@@ -319,8 +320,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       req.session.adminId = matchedAdmin.id;
       req.session.adminRole = matchedAdmin.role;
 
-      // Return admin employee data (without PIN hash)
-      const { pinHash, ...adminData } = matchedAdmin;
+      // Return admin employee data (without PIN hash and companyId)
+      const { pinHash, companyId: _, ...adminData } = matchedAdmin;
       res.json({ admin: adminData });
     } catch (error: any) {
       console.error("Admin login error:", error);
@@ -357,10 +358,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST /api/admin/employees - Create new employee
   app.post("/api/admin/employees", requireAdmin, async (req, res) => {
     try {
-      const { displayName, email, pin, role, companyId, faceTemplateUrl, active } = req.body;
+      const { displayName, email, pin, role, faceTemplateUrl, active } = req.body;
 
       // Validate required fields
-      if (!displayName || !email || !pin || !companyId) {
+      if (!displayName || !email || !pin) {
         return res.status(400).json({ message: "Missing required fields" });
       }
 
@@ -373,9 +374,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Hash PIN
       const pinHash = await bcrypt.hash(pin, 10);
 
-      // Create employee
+      // Create employee - Single-tenant: always use companyId=1
       const employee = await storage.createEmployee({
-        companyId,
+        companyId: 1,
         displayName,
         email,
         pinHash,

@@ -73,7 +73,7 @@ export default function AdminEmployees() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ ...employeeData, companyId: 1 }),
+        body: JSON.stringify(employeeData),
       });
       
       if (!response.ok) {

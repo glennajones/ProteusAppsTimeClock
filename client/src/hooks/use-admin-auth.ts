@@ -6,7 +6,6 @@ export interface AdminUser {
   displayName: string;
   email: string;
   role: "admin" | "payroll_admin";
-  companyId: number;
 }
 
 export function useAdminAuth() {

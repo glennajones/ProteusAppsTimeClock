@@ -12,11 +12,10 @@ export default function AdminLogin() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [pin, setPin] = useState("");
-  const companyId = 1; // Single-tenant: only one company exists in the database
 
   const loginMutation = useMutation({
-    mutationFn: async ({ pin, companyId }: { pin: string; companyId: number }) => {
-      const response = await apiRequest("POST", "/api/admin/login", { pin, companyId });
+    mutationFn: async ({ pin }: { pin: string }) => {
+      const response = await apiRequest("POST", "/api/admin/login", { pin });
       return response.json();
     },
     onSuccess: (data: any) => {
@@ -26,7 +25,6 @@ export default function AdminLogin() {
         displayName: data.admin.displayName,
         email: data.admin.email,
         role: data.admin.role,
-        companyId: data.admin.companyId,
       }));
       
       toast({
@@ -62,7 +60,7 @@ export default function AdminLogin() {
 
   const handleSubmit = () => {
     if (pin.length === 4) {
-      loginMutation.mutate({ pin, companyId });
+      loginMutation.mutate({ pin });
     }
   };
 
