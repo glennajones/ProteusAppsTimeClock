@@ -10,6 +10,7 @@ export const companies = pgTable("companies", {
   logoUrl: varchar("logo_url", { length: 255 }),
   primaryColor: varchar("primary_color", { length: 16 }),
   secondaryColor: varchar("secondary_color", { length: 16 }),
+  authMethod: varchar("auth_method", { length: 32 }).$type<"pin" | "face_recognition">().notNull().default("pin"),
 });
 
 // Sites table
@@ -32,6 +33,7 @@ export const employees = pgTable("employees", {
   displayName: varchar("display_name", { length: 64 }).notNull(),
   email: varchar("email", { length: 128 }).notNull(),
   pinHash: varchar("pin_hash", { length: 128 }).notNull(),
+  faceTemplateUrl: varchar("face_template_url", { length: 512 }),
   role: varchar("role", { length: 16 }).$type<"employee" | "admin" | "payroll_admin">().notNull().default("employee"),
   active: boolean("active").default(true).notNull(),
 });
@@ -45,7 +47,6 @@ export const punches = pgTable("punches", {
   at: timestamp("at", { withTimezone: true }).notNull(),
   lat: numeric("lat"),
   lng: numeric("lng"),
-  photoUrl: varchar("photo_url", { length: 512 }),
   deviceId: varchar("device_id", { length: 128 }),
 });
 
@@ -122,11 +123,11 @@ export const punchRequestSchema = z.object({
   employeeId: z.number().int().positive(),
   siteId: z.number().int().positive(),
   type: z.enum(["IN", "OUT"]),
-  pin: z.string().length(4, "PIN must be 4 digits"),
+  pin: z.string().length(4, "PIN must be 4 digits").optional(),
+  faceImageData: z.string().optional(), // Base64 image for face recognition
   deviceId: z.string().optional(),
   lat: z.string().optional(),
   lng: z.string().optional(),
-  photoUrl: z.string().optional(), // Accepts base64 data URLs or regular URLs
 });
 
 export type PinVerification = z.infer<typeof pinVerificationSchema>;
