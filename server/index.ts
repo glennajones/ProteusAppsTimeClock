@@ -10,7 +10,6 @@ declare module 'express-session' {
   interface SessionData {
     adminId?: number;
     adminRole?: "admin" | "payroll_admin";
-    adminCompanyId?: number;
   }
 }
 

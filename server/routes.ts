@@ -10,13 +10,6 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.session.adminId) {
     return res.status(401).json({ message: "Authentication required" });
   }
-  
-  // Multi-tenant isolation: verify companyId matches admin's company
-  const requestedCompanyId = parseInt(req.params.companyId || req.body.companyId);
-  if (requestedCompanyId && requestedCompanyId !== req.session.adminCompanyId) {
-    return res.status(403).json({ message: "Access denied: Cannot access other company's data" });
-  }
-  
   next();
 }
 
@@ -325,7 +318,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Create admin session
       req.session.adminId = matchedAdmin.id;
       req.session.adminRole = matchedAdmin.role;
-      req.session.adminCompanyId = matchedAdmin.companyId;
 
       // Return admin employee data (without PIN hash)
       const { pinHash, ...adminData } = matchedAdmin;
@@ -346,10 +338,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  // GET /api/admin/employees/:companyId - Get all employees for admin
-  app.get("/api/admin/employees/:companyId", requireAdmin, async (req, res) => {
+  // GET /api/admin/employees - Get all employees for admin
+  app.get("/api/admin/employees", requireAdmin, async (req, res) => {
     try {
-      const companyId = parseInt(req.params.companyId);
+      // Get the first (and only) company in the database
+      const companyId = 1; // Single-tenant: only one company exists
       const employees = await storage.getEmployeesByCompany(companyId);
       
       // Remove PIN hashes from response
@@ -406,16 +399,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const employeeId = parseInt(req.params.id);
       const { displayName, email, pin, role, faceTemplateUrl, active } = req.body;
 
-      // First, verify employee belongs to admin's company
-      const existingEmployee = await storage.getEmployee(employeeId);
-      if (!existingEmployee) {
-        return res.status(404).json({ message: "Employee not found" });
-      }
-      
-      if (existingEmployee.companyId !== req.session.adminCompanyId) {
-        return res.status(403).json({ message: "Access denied: Cannot modify employees from other companies" });
-      }
-
       const updateData: any = {};
       
       if (displayName !== undefined) updateData.displayName = displayName;
@@ -444,46 +427,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // GET /api/admin/punches/:companyId - Get punches for admin with optional filters
-  app.get("/api/admin/punches/:companyId", requireAdmin, async (req, res) => {
+  // GET /api/admin/punches - Get punches for admin with optional filters
+  app.get("/api/admin/punches", requireAdmin, async (req, res) => {
     try {
-      const companyId = parseInt(req.params.companyId);
       const { employeeId, siteId, limit } = req.query;
 
       let punches: Punch[] = [];
 
       if (employeeId) {
-        // Verify employee belongs to admin's company
-        const employee = await storage.getEmployee(parseInt(employeeId as string));
-        if (!employee) {
-          return res.status(404).json({ message: "Employee not found" });
-        }
-        if (employee.companyId !== req.session.adminCompanyId) {
-          return res.status(403).json({ message: "Access denied: Cannot access punches for employees from other companies" });
-        }
-        
         // Get punches for specific employee
         punches = await storage.getPunchesByEmployee(
           parseInt(employeeId as string), 
           limit ? parseInt(limit as string) : 100
         );
       } else if (siteId) {
-        // Verify site belongs to admin's company
-        const site = await storage.getSite(parseInt(siteId as string));
-        if (!site) {
-          return res.status(404).json({ message: "Site not found" });
-        }
-        if (site.companyId !== req.session.adminCompanyId) {
-          return res.status(403).json({ message: "Access denied: Cannot access punches for sites from other companies" });
-        }
-        
         // Get punches for specific site
         punches = await storage.getPunchesBySite(
           parseInt(siteId as string),
           limit ? parseInt(limit as string) : 100
         );
       } else {
-        // Get all punches for company (we'll need to add this method)
+        // Get all punches (we'll need to add this method)
         // For now, return empty array
         punches = [];
       }
