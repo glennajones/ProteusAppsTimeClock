@@ -39,7 +39,6 @@ interface Employee {
   email: string;
   role: string;
   active: boolean;
-  companyId: number;
   faceTemplateUrl?: string | null;
 }
 

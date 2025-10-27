@@ -342,12 +342,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET /api/admin/employees - Get all employees for admin
   app.get("/api/admin/employees", requireAdmin, async (req, res) => {
     try {
-      // Get the first (and only) company in the database
-      const companyId = 1; // Single-tenant: only one company exists
+      // Single-tenant: Get employees from the only company
+      const companyId = 1;
       const employees = await storage.getEmployeesByCompany(companyId);
       
-      // Remove PIN hashes from response
-      const employeesData = employees.map(({ pinHash, ...emp }) => emp);
+      // Remove PIN hashes and companyId from response (single-tenant doesn't need it)
+      const employeesData = employees.map(({ pinHash, companyId: _, ...emp }) => emp);
       res.json({ employees: employeesData });
     } catch (error: any) {
       console.error("Fetch employees error:", error);
@@ -385,8 +385,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         active: active !== undefined ? active : true,
       });
 
-      // Return without PIN hash
-      const { pinHash: _, ...employeeData } = employee;
+      // Return without PIN hash and companyId (single-tenant doesn't need it)
+      const { pinHash: _, companyId: __, ...employeeData } = employee;
       res.json({ employee: employeeData });
     } catch (error: any) {
       console.error("Create employee error:", error);
@@ -419,8 +419,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Employee not found" });
       }
 
-      // Return without PIN hash
-      const { pinHash: _, ...employeeData } = employee;
+      // Return without PIN hash and companyId (single-tenant doesn't need it)
+      const { pinHash: _, companyId: __, ...employeeData } = employee;
       res.json({ employee: employeeData });
     } catch (error: any) {
       console.error("Update employee error:", error);
