@@ -12,7 +12,7 @@ export default function AdminLogin() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [pin, setPin] = useState("");
-  const companyId = 1; // Hardcoded for demo - in production, this would come from config
+  const companyId = 1; // Single-tenant: only one company exists in the database
 
   const loginMutation = useMutation({
     mutationFn: async ({ pin, companyId }: { pin: string; companyId: number }) => {

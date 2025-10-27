@@ -60,8 +60,8 @@ export default function AdminEmployees() {
 
   // Fetch employees
   const { data, isLoading } = useQuery({
-    queryKey: [`/api/admin/employees/${admin?.companyId}`],
-    enabled: !!admin?.companyId,
+    queryKey: ["/api/admin/employees"],
+    enabled: !!admin,
   });
 
   const employees = data?.employees || [];
@@ -73,7 +73,7 @@ export default function AdminEmployees() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ ...employeeData, companyId: admin?.companyId }),
+        body: JSON.stringify({ ...employeeData, companyId: 1 }),
       });
       
       if (!response.ok) {
@@ -84,7 +84,7 @@ export default function AdminEmployees() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/admin/employees/${admin?.companyId}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/employees"] });
       toast({
         title: "Employee created",
         description: "New employee has been added successfully",
@@ -119,7 +119,7 @@ export default function AdminEmployees() {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/admin/employees/${admin?.companyId}`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/employees"] });
       toast({
         title: "Employee updated",
         description: "Employee information has been updated successfully",

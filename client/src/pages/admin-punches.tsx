@@ -45,15 +45,15 @@ export default function AdminPunches() {
 
   // Fetch employees for filter
   const { data: employeesData } = useQuery({
-    queryKey: [`/api/admin/employees/${admin?.companyId}`],
-    enabled: !!admin?.companyId,
+    queryKey: ["/api/admin/employees"],
+    enabled: !!admin,
   });
 
   const employees = employeesData?.employees || [];
 
   // Fetch punches with filter
   const { data: punchesData, isLoading } = useQuery({
-    queryKey: [`/api/admin/punches/${admin?.companyId}`, filterEmployeeId],
+    queryKey: ["/api/admin/punches", filterEmployeeId],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (filterEmployeeId !== "all") {
@@ -61,7 +61,7 @@ export default function AdminPunches() {
       }
       params.append("limit", "100");
       
-      const response = await fetch(`/api/admin/punches/${admin?.companyId}?${params}`, {
+      const response = await fetch(`/api/admin/punches?${params}`, {
         credentials: "include",
       });
       
@@ -71,7 +71,7 @@ export default function AdminPunches() {
       
       return response.json();
     },
-    enabled: !!admin?.companyId,
+    enabled: !!admin,
   });
 
   const punches = punchesData?.punches || [];
