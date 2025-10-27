@@ -22,7 +22,7 @@ export function AdminSidebar() {
   const menuItems = [
     {
       title: "Employee Management",
-      url: "/admin/dashboard",
+      url: "/admin/employees",
       icon: Users,
     },
     {

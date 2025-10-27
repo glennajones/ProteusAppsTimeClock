@@ -16,12 +16,8 @@ export default function AdminLogin() {
 
   const loginMutation = useMutation({
     mutationFn: async ({ pin, companyId }: { pin: string; companyId: number }) => {
-      const response = await apiRequest("/api/admin/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin, companyId }),
-      });
-      return response;
+      const response = await apiRequest("POST", "/api/admin/login", { pin, companyId });
+      return response.json();
     },
     onSuccess: (data: any) => {
       // Store admin session in localStorage
@@ -38,7 +34,7 @@ export default function AdminLogin() {
         description: `Welcome back, ${data.admin.displayName}`,
       });
       
-      setLocation("/admin/dashboard");
+      setLocation("/admin/employees");
     },
     onError: (error: any) => {
       toast({

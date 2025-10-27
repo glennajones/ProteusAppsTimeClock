@@ -18,7 +18,7 @@ function Router() {
       <Route path="/" component={KioskPage} />
       <Route path="/kiosk" component={KioskPage} />
       <Route path="/admin/login" component={AdminLogin} />
-      <Route path="/admin/dashboard">
+      <Route path="/admin/employees">
         <AdminLayout>
           <AdminEmployees />
         </AdminLayout>
