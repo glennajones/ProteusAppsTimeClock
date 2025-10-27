@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Delete, CheckCircle2, XCircle } from "lucide-react";
+import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle } from "lucide-react";
 import { formatPunchTime } from "@shared/rules";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Employee, Site, Punch } from "@shared/schema";
@@ -14,6 +14,8 @@ export default function KioskPage() {
   const [verifiedEmployee, setVerifiedEmployee] = useState<Employee | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
+  const [location, setLocation] = useState<{ lat: string; lng: string } | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const { toast } = useToast();
 
   // Fetch site info
@@ -51,16 +53,59 @@ export default function KioskPage() {
     },
   });
 
+  // Capture GPS location
+  const captureLocation = () => {
+    if ("geolocation" in navigator) {
+      // Clear previous location to force fresh capture
+      setLocation(null);
+      setLocationError(null);
+      
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setLocation({
+            lat: position.coords.latitude.toString(),
+            lng: position.coords.longitude.toString(),
+          });
+          setLocationError(null);
+        },
+        (error) => {
+          console.error("Geolocation error:", error);
+          setLocationError(error.message);
+          setLocation(null);
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0,
+        }
+      );
+    }
+  };
+
+  // Capture GPS on mount and when employee verifies
+  useEffect(() => {
+    if (site) {
+      captureLocation();
+    }
+  }, [site, verifiedEmployee]);
+
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
       if (!verifiedEmployee) throw new Error("No employee verified");
+      
+      // Check if location is required but not available
+      if (site?.geofenceType !== "none" && !location) {
+        throw new Error("Location is required for this site. Please enable location services.");
+      }
       
       const response = await apiRequest("POST", "/api/kiosk/punch", {
         employeeId: verifiedEmployee.id,
         siteId,
         type,
         pin,
+        lat: location?.lat,
+        lng: location?.lng,
       });
       return await response.json();
     },
@@ -77,15 +122,23 @@ export default function KioskPage() {
       }, 3000);
     },
     onError: (error: any) => {
+      const errorMessage = error.message || "Please try again";
       toast({
         title: "Punch Failed",
-        description: error.message || "Please try again",
+        description: errorMessage,
         variant: "destructive",
       });
-      // Reset kiosk on error for security
-      setTimeout(() => {
-        resetKiosk();
-      }, 2000);
+      
+      // Only reset kiosk on error if it's not a location error
+      // Location errors allow retry
+      if (!errorMessage.toLowerCase().includes("location")) {
+        setTimeout(() => {
+          resetKiosk();
+        }, 2000);
+      } else {
+        // Retry location capture for location errors
+        captureLocation();
+      }
     },
   });
 
@@ -120,8 +173,14 @@ export default function KioskPage() {
   // It will be cleared after successful punch or on timeout/error
 
   // Auto-logout after 30 seconds of inactivity (security measure)
+  // Don't logout if waiting for GPS or there's a location error
   useEffect(() => {
     if (!verifiedEmployee || showSuccess) return;
+    
+    // If geofencing is enabled and we're acquiring GPS or have an error, don't start timeout
+    if (site?.geofenceType !== "none" && (!location || locationError)) {
+      return; // Don't set timeout while waiting for/retrying GPS
+    }
 
     const timeoutId = setTimeout(() => {
       toast({
@@ -132,7 +191,7 @@ export default function KioskPage() {
     }, 30000); // 30 seconds
 
     return () => clearTimeout(timeoutId);
-  }, [verifiedEmployee, showSuccess]);
+  }, [verifiedEmployee, showSuccess, location, locationError, site]);
 
   const handlePunch = (type: "IN" | "OUT") => {
     punchMutation.mutate(type);
@@ -206,7 +265,7 @@ export default function KioskPage() {
                 </Button>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               <div className="flex items-center gap-3 p-4 rounded-lg bg-muted">
                 <Clock className="h-5 w-5 text-muted-foreground" />
                 <div>
@@ -221,6 +280,45 @@ export default function KioskPage() {
                   )}
                 </div>
               </div>
+
+              {/* Location status */}
+              {site?.geofenceType !== "none" && (
+                <div className="flex items-center justify-between gap-3 p-4 rounded-lg bg-muted">
+                  <div className="flex items-center gap-3">
+                    {location ? (
+                      <>
+                        <MapPin className="h-5 w-5 text-primary" />
+                        <div>
+                          <p className="text-sm font-medium">Location Verified</p>
+                          <p className="text-xs text-muted-foreground" data-testid="text-location-status">
+                            GPS coordinates captured
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <AlertCircle className="h-5 w-5 text-destructive" />
+                        <div>
+                          <p className="text-sm font-medium text-destructive">Location Required</p>
+                          <p className="text-xs text-muted-foreground" data-testid="text-location-error">
+                            {locationError || "Acquiring GPS..."}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {locationError && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={captureLocation}
+                      data-testid="button-retry-location"
+                    >
+                      Retry
+                    </Button>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
 

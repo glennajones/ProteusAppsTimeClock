@@ -45,6 +45,7 @@ export const punches = pgTable("punches", {
   at: timestamp("at", { withTimezone: true }).notNull(),
   lat: numeric("lat"),
   lng: numeric("lng"),
+  photoUrl: varchar("photo_url", { length: 512 }),
   deviceId: varchar("device_id", { length: 128 }),
 });
 
@@ -125,6 +126,7 @@ export const punchRequestSchema = z.object({
   deviceId: z.string().optional(),
   lat: z.string().optional(),
   lng: z.string().optional(),
+  photoUrl: z.string().url().optional().or(z.literal("")),
 });
 
 export type PinVerification = z.infer<typeof pinVerificationSchema>;

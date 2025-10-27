@@ -1,10 +1,14 @@
-# TimeClock Kit - Entry Tier
+# TimeClock Kit - Tier 2 (Geofencing)
 
 ## Overview
 
-TimeClock Kit is a portable, production-ready time clock system designed for workforce management. The application provides a kiosk interface for employees to clock in/out using PIN authentication, with full data persistence and punch tracking. Built as a standalone kit that can be integrated into existing PostgreSQL/Drizzle applications, it serves businesses needing basic time tracking with plans to expand into advanced features like geofencing, photo verification, and payroll integration.
+TimeClock Kit is a portable, production-ready time clock system designed for workforce management. The application provides a kiosk interface for employees to clock in/out using PIN authentication, with full data persistence and punch tracking. Built as a standalone kit that can be integrated into existing PostgreSQL/Drizzle applications, it serves businesses needing basic time tracking with advanced features.
 
-The system currently implements Entry Tier features (PIN-based kiosk interface) with planned Tier 2 (geofencing, admin portal) and Tier 3 (shift rules, payroll export) functionality.
+**Current Tier Status:**
+- ✅ Entry Tier: PIN-based kiosk interface with punch tracking
+- ✅ Tier 2 (In Progress): Geofencing validation with GPS capture
+- 🔄 Tier 2 (Pending): Photo capture, admin portal
+- 📋 Tier 3 (Planned): Shift rules, payroll export
 
 ## User Preferences
 
@@ -55,7 +59,9 @@ Preferred communication style: Simple, everyday language.
 
 Current Routes:
 - `POST /api/kiosk/verify-pin`: Validates employee PIN and returns employee data
-- `POST /api/kiosk/punch`: Records clock in/out with validation
+- `POST /api/kiosk/punch`: Records clock in/out with GPS validation and geofencing
+- `GET /api/sites/:id`: Returns site configuration including geofence settings
+- `GET /api/employees/:id/status`: Returns employee clock status and last punch
 
 **Request Validation**: Zod schemas validate all incoming data for type safety and security.
 
@@ -93,6 +99,9 @@ Current Routes:
 - `hasOpenShift()`: Determines if employee is currently clocked in
 - `validatePunchSequence()`: Ensures alternating IN/OUT pattern
 - `formatPunchTime()`: Consistent time formatting across application
+- `calculateDistance()`: Haversine formula for GPS distance in meters
+- `isPointInPolygon()`: Ray casting algorithm for polygon geofence validation
+- `validateGeofence()`: Validates punch location against site geofence (radius or polygon)
 
 **Rationale**: Shared code prevents logic duplication and ensures frontend validation matches backend enforcement.
 
@@ -142,8 +151,23 @@ Current Routes:
 
 **bcrypt**: Password hashing for PIN storage with configurable salt rounds.
 
+### Geolocation Features (Tier 2)
+
+**Browser Geolocation API**: Native HTML5 geolocation for GPS coordinate capture.
+
+- High-accuracy GPS positioning with 10-second timeout
+- Automatic coordinate capture on kiosk load
+- Real-time location status indicator in UI
+- Error handling for denied permissions or unavailable GPS
+
+**Geofencing Implementation**:
+- Radius-based geofencing: Distance validation using Haversine formula
+- Polygon-based geofencing: Point-in-polygon validation with ray casting
+- Configurable per-site (none, radius, or polygon)
+- Backend validation rejects out-of-bounds punches with distance feedback
+
 ### Planned Dependencies (Tier 2+)
 
-- Geolocation APIs for geofencing validation
 - Image capture/storage service for photo-on-punch feature
 - Date range filtering libraries for reporting dashboard
+- Authentication system for admin portal access
