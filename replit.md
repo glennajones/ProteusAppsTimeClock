@@ -20,7 +20,11 @@ Utilizes PostgreSQL with Drizzle ORM for type-safe operations. **Single-tenant d
 
 ### Authentication & Authorization
 
-A dual authentication system allows companies to choose either PIN or face recognition. PIN authentication uses a 4-digit PIN with bcrypt hashing. Face Recognition enrolls employees with a face template and uses live camera capture for verification (currently simple image comparison, with future Azure Face API integration planned). Admin portal authentication is session-based, distinct from kiosk authentication, and requires an admin role with session management.
+A dual authentication system allows companies to choose either PIN or face recognition. PIN authentication uses a 4-digit PIN with bcrypt hashing. Face Recognition enrolls employees with a face template and uses live camera capture for verification (currently simple image comparison, with future Azure Face API integration planned). 
+
+**Role-Based Kiosk Routing**: After kiosk verification (PIN or face), the system checks the employee's role. Regular employees proceed directly to the clock in/out screen, while admin-role users (admin or payroll_admin) see a choice screen offering "Clock In/Out" or "Admin Panel" access. This allows admins to access administrative functions without needing to clock in.
+
+**Seamless Admin Session Creation**: The kiosk verification endpoints (`/api/kiosk/verify-pin` and `/api/kiosk/verify-face`) automatically create Express admin sessions for admin-role employees, enabling direct access to the admin portal without re-authentication. Admin portal authentication is session-based (httpOnly cookies, sameSite=lax CSRF protection, 24-hour expiration) and requires admin or payroll_admin role for access.
 
 ### API Design
 
