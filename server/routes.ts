@@ -330,7 +330,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Create admin session
       req.session.adminId = matchedAdmin.id;
-      req.session.adminRole = matchedAdmin.role;
+      req.session.adminRole = matchedAdmin.role as "admin" | "payroll_admin";
 
       // Return admin employee data (without PIN hash and companyId)
       const { pinHash, companyId: _, ...adminData } = matchedAdmin;
@@ -470,6 +470,214 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Fetch punches error:", error);
       res.status(400).json({ message: error.message || "Failed to fetch punches" });
     }
+  });
+
+  // ==================== EMPLOYEE PORTAL ROUTES ====================
+  
+  // POST /api/employee/login - Employee login with PIN
+  app.post("/api/employee/login", async (req, res) => {
+    try {
+      const { pin } = req.body;
+      
+      if (!pin || pin.length !== 4) {
+        return res.status(400).json({ message: "PIN must be 4 digits" });
+      }
+      
+      // Get all active employees (single-tenant, so companyId is always 1)
+      const activeEmployees = await storage.getActiveEmployees(1);
+      
+      // Find employee with matching PIN
+      let matchedEmployee = null;
+      for (const employee of activeEmployees) {
+        const isMatch = await bcrypt.compare(pin, employee.pinHash);
+        if (isMatch) {
+          matchedEmployee = employee;
+          break;
+        }
+      }
+      
+      if (!matchedEmployee) {
+        return res.status(401).json({ message: "Invalid PIN" });
+      }
+      
+      // Create employee session
+      req.session.employeeId = matchedEmployee.id;
+      
+      // Return employee data without sensitive fields
+      const { pinHash: _, companyId: __, ...employeeData } = matchedEmployee;
+      res.json({ employee: employeeData });
+    } catch (error: any) {
+      console.error("Employee login error:", error);
+      res.status(400).json({ message: error.message || "Login failed" });
+    }
+  });
+  
+  // Middleware to require employee auth
+  const requireEmployee = (req: any, res: any, next: any) => {
+    if (!req.session.employeeId) {
+      return res.status(401).json({ message: "Not authenticated" });
+    }
+    next();
+  };
+  
+  // GET /api/employee/me - Get current employee info
+  app.get("/api/employee/me", requireEmployee, async (req, res) => {
+    try {
+      const employee = await storage.getEmployee(req.session.employeeId);
+      
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      
+      const { pinHash: _, companyId: __, ...employeeData } = employee;
+      res.json({ employee: employeeData });
+    } catch (error: any) {
+      console.error("Fetch employee error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch employee" });
+    }
+  });
+  
+  // GET /api/employee/dashboard - Get employee dashboard data
+  app.get("/api/employee/dashboard", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId;
+      
+      // Get employee
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      
+      // Get company to get pay period settings
+      const company = await storage.getCompany(1); // Single-tenant
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      // Get employee's punches (last 100)
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 100);
+      
+      // Get current status
+      const currentlyIn = allPunches.length > 0 && allPunches[0].type === "IN";
+      
+      // Calculate hours for different periods
+      const { getTodayRange, getWeekRange, getPayPeriodRange, calculateHoursFromPunches } = await import("@shared/rules");
+      
+      const now = new Date();
+      const todayRange = getTodayRange("America/New_York"); // TODO: Use site timezone
+      const weekRange = getWeekRange(company.weekStartDay, "America/New_York");
+      const payPeriodRange = getPayPeriodRange(
+        company.payPeriodType, 
+        new Date(company.payPeriodStartDate),
+        company.weekStartDay
+      );
+      
+      // Filter punches by time ranges
+      const todayPunches = allPunches.filter(p => {
+        const punchDate = new Date(p.at);
+        return punchDate >= todayRange.start && punchDate <= todayRange.end;
+      });
+      
+      const weekPunches = allPunches.filter(p => {
+        const punchDate = new Date(p.at);
+        return punchDate >= weekRange.start && punchDate <= weekRange.end;
+      });
+      
+      const payPeriodPunches = allPunches.filter(p => {
+        const punchDate = new Date(p.at);
+        return punchDate >= payPeriodRange.start && punchDate <= payPeriodRange.end;
+      });
+      
+      // Calculate hours
+      const dailyHours = calculateHoursFromPunches(todayPunches);
+      const weeklyHours = calculateHoursFromPunches(weekPunches);
+      const payPeriodHours = calculateHoursFromPunches(payPeriodPunches);
+      
+      // Get recent punches (last 10)
+      const recentPunches = allPunches.slice(0, 10);
+      
+      res.json({
+        currentlyIn,
+        hours: {
+          daily: dailyHours,
+          weekly: weeklyHours,
+          payPeriod: payPeriodHours,
+        },
+        periods: {
+          week: {
+            start: weekRange.start.toISOString(),
+            end: weekRange.end.toISOString(),
+          },
+          payPeriod: {
+            start: payPeriodRange.start.toISOString(),
+            end: payPeriodRange.end.toISOString(),
+            type: company.payPeriodType,
+          },
+        },
+        recentPunches,
+      });
+    } catch (error: any) {
+      console.error("Dashboard fetch error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch dashboard data" });
+    }
+  });
+  
+  // POST /api/employee/punch - Clock in/out from employee portal
+  app.post("/api/employee/punch", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId;
+      const { type, siteId } = req.body;
+      
+      if (!type || !siteId) {
+        return res.status(400).json({ message: "Type and siteId are required" });
+      }
+      
+      // Get employee
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee || !employee.active) {
+        return res.status(404).json({ message: "Employee not found or inactive" });
+      }
+      
+      // Get site
+      const site = await storage.getSite(siteId);
+      if (!site) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+      
+      // Validate punch sequence
+      const punches = await storage.getPunchesByEmployee(employeeId, 1);
+      const currentlyIn = punches.length > 0 && punches[0].type === "IN";
+      
+      const { validatePunchSequence, roundPunch } = await import("@shared/rules");
+      const validation = validatePunchSequence(currentlyIn, type);
+      
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error });
+      }
+      
+      // Create punch (no geolocation from portal)
+      const punchData = {
+        employeeId,
+        siteId,
+        type,
+        at: roundPunch(new Date()),
+        lat: null,
+        lng: null,
+        deviceId: "employee-portal",
+      };
+      
+      const punch = await storage.createPunch(punchData);
+      res.json({ punch });
+    } catch (error: any) {
+      console.error("Punch error:", error);
+      res.status(400).json({ message: error.message || "Failed to record punch" });
+    }
+  });
+  
+  // POST /api/employee/logout - Logout employee
+  app.post("/api/employee/logout", requireEmployee, async (req, res) => {
+    req.session.employeeId = undefined;
+    res.json({ message: "Logged out successfully" });
   });
 
   const httpServer = createServer(app);
