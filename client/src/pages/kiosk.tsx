@@ -1,9 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle } from "lucide-react";
+import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw } from "lucide-react";
 import { formatPunchTime } from "@shared/rules";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Employee, Site, Punch } from "@shared/schema";
@@ -14,8 +14,13 @@ export default function KioskPage() {
   const [verifiedEmployee, setVerifiedEmployee] = useState<Employee | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
+  const [lastPhoto, setLastPhoto] = useState<string | null>(null);
   const [location, setLocation] = useState<{ lat: string; lng: string } | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const { toast } = useToast();
 
   // Fetch site info
@@ -89,6 +94,64 @@ export default function KioskPage() {
     }
   }, [site, verifiedEmployee]);
 
+  // Start camera when employee verifies
+  const startCamera = async () => {
+    try {
+      setCameraError(null);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: 640, height: 480 },
+        audio: false,
+      });
+      setCameraStream(stream);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch (error: any) {
+      console.error("Camera error:", error);
+      setCameraError(error.message || "Camera access denied");
+    }
+  };
+
+  // Stop camera
+  const stopCamera = () => {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      setCameraStream(null);
+    }
+  };
+
+  // Capture photo from video stream
+  const capturePhoto = (): string | null => {
+    if (!videoRef.current || !canvasRef.current) return null;
+    
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    const context = canvas.getContext("2d");
+    
+    if (!context) return null;
+    
+    // Set canvas dimensions to match video
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    
+    // Draw current video frame to canvas
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    
+    // Convert to base64 JPEG (smaller file size than PNG)
+    return canvas.toDataURL("image/jpeg", 0.8);
+  };
+
+  // Start camera when employee verifies
+  useEffect(() => {
+    if (verifiedEmployee && !showSuccess) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
+    
+    return () => stopCamera();
+  }, [verifiedEmployee, showSuccess]);
+
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
@@ -99,14 +162,27 @@ export default function KioskPage() {
         throw new Error("Location is required for this site. Please enable location services.");
       }
       
-      const response = await apiRequest("POST", "/api/kiosk/punch", {
+      // Capture photo
+      const photo = capturePhoto();
+      if (photo) {
+        setLastPhoto(photo);
+      }
+      
+      // Build request payload - only include photoUrl if photo was captured
+      const payload: any = {
         employeeId: verifiedEmployee.id,
         siteId,
         type,
         pin,
         lat: location?.lat,
         lng: location?.lng,
-      });
+      };
+      
+      if (photo) {
+        payload.photoUrl = photo;
+      }
+      
+      const response = await apiRequest("POST", "/api/kiosk/punch", payload);
       return await response.json();
     },
     onSuccess: (data: { punch: Punch }) => {
@@ -167,6 +243,8 @@ export default function KioskPage() {
     setVerifiedEmployee(null);
     setShowSuccess(false);
     setLastPunchType(null);
+    setLastPhoto(null);
+    stopCamera();
   };
 
   // Note: PIN is kept in state temporarily for punch re-verification
@@ -203,17 +281,31 @@ export default function KioskPage() {
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <Card className="w-full max-w-md shadow-xl">
           <CardContent className="pt-12 pb-12 text-center">
-            <div className="flex justify-center mb-6">
-              {lastPunchType === "IN" ? (
-                <div className="h-24 w-24 rounded-full bg-primary/10 flex items-center justify-center">
-                  <CheckCircle2 className="h-12 w-12 text-primary" data-testid="icon-success" />
-                </div>
-              ) : (
-                <div className="h-24 w-24 rounded-full bg-muted flex items-center justify-center">
-                  <CheckCircle2 className="h-12 w-12 text-muted-foreground" data-testid="icon-success" />
-                </div>
-              )}
-            </div>
+            {/* Photo thumbnail */}
+            {lastPhoto && (
+              <div className="flex justify-center mb-6">
+                <img
+                  src={lastPhoto}
+                  alt="Punch photo"
+                  className="w-32 h-32 rounded-full object-cover border-4 border-primary"
+                  data-testid="img-punch-photo"
+                />
+              </div>
+            )}
+            
+            {!lastPhoto && (
+              <div className="flex justify-center mb-6">
+                {lastPunchType === "IN" ? (
+                  <div className="h-24 w-24 rounded-full bg-primary/10 flex items-center justify-center">
+                    <CheckCircle2 className="h-12 w-12 text-primary" data-testid="icon-success" />
+                  </div>
+                ) : (
+                  <div className="h-24 w-24 rounded-full bg-muted flex items-center justify-center">
+                    <CheckCircle2 className="h-12 w-12 text-muted-foreground" data-testid="icon-success" />
+                  </div>
+                )}
+              </div>
+            )}
             
             <h2 className="text-3xl font-bold mb-2" data-testid="text-success-title">
               Clocked {lastPunchType === "IN" ? "In" : "Out"}
@@ -319,8 +411,57 @@ export default function KioskPage() {
                   )}
                 </div>
               )}
+
+              {/* Camera preview */}
+              <div className="relative rounded-lg overflow-hidden bg-muted">
+                {cameraStream ? (
+                  <>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-48 object-cover"
+                      data-testid="video-camera-preview"
+                    />
+                    <div className="absolute top-2 right-2">
+                      <div className="bg-primary/90 text-primary-foreground px-2 py-1 rounded text-xs font-medium flex items-center gap-1">
+                        <Camera className="h-3 w-3" />
+                        Camera Active
+                      </div>
+                    </div>
+                  </>
+                ) : cameraError ? (
+                  <div className="flex flex-col items-center justify-center h-48 gap-3">
+                    <AlertCircle className="h-8 w-8 text-destructive" />
+                    <div className="text-center px-4">
+                      <p className="text-sm font-medium text-destructive">Camera Unavailable</p>
+                      <p className="text-xs text-muted-foreground mt-1" data-testid="text-camera-error">
+                        {cameraError}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={startCamera}
+                      data-testid="button-retry-camera"
+                    >
+                      <RotateCw className="h-4 w-4 mr-2" />
+                      Retry Camera
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center h-48 gap-2">
+                    <Camera className="h-6 w-6 text-muted-foreground animate-pulse" />
+                    <p className="text-sm text-muted-foreground">Starting camera...</p>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
+
+          {/* Hidden canvas for photo capture */}
+          <canvas ref={canvasRef} className="hidden" />
 
           {/* Clock in/out buttons */}
           <div className="grid grid-cols-1 gap-4">

@@ -126,7 +126,7 @@ export const punchRequestSchema = z.object({
   deviceId: z.string().optional(),
   lat: z.string().optional(),
   lng: z.string().optional(),
-  photoUrl: z.string().url().optional().or(z.literal("")),
+  photoUrl: z.string().optional(), // Accepts base64 data URLs or regular URLs
 });
 
 export type PinVerification = z.infer<typeof pinVerificationSchema>;
