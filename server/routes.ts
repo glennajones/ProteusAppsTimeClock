@@ -1,9 +1,24 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import bcrypt from "bcrypt";
 import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence } from "@shared/rules";
-import { punchRequestSchema, pinVerificationSchema } from "@shared/schema";
+import { punchRequestSchema, pinVerificationSchema, type Punch } from "@shared/schema";
+
+// Authentication middleware for admin routes
+function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.adminId) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
+  
+  // Multi-tenant isolation: verify companyId matches admin's company
+  const requestedCompanyId = parseInt(req.params.companyId || req.body.companyId);
+  if (requestedCompanyId && requestedCompanyId !== req.session.adminCompanyId) {
+    return res.status(403).json({ message: "Access denied: Cannot access other company's data" });
+  }
+  
+  next();
+}
 
 /**
  * Simple face image comparison for basic face recognition
@@ -272,6 +287,211 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error("Employee fetch error:", error);
       res.status(400).json({ message: error.message || "Failed to fetch employee" });
+    }
+  });
+
+  // === ADMIN ENDPOINTS ===
+
+  // POST /api/admin/login - Admin PIN authentication
+  app.post("/api/admin/login", async (req, res) => {
+    try {
+      const { pin, companyId } = req.body;
+
+      if (!pin || !companyId) {
+        return res.status(400).json({ message: "PIN and company ID required" });
+      }
+
+      // Get all active employees for this company
+      const activeEmployees = await storage.getActiveEmployees(companyId);
+
+      // Find employee with matching PIN and admin role
+      let matchedAdmin = null;
+      for (const employee of activeEmployees) {
+        if (employee.role !== "admin" && employee.role !== "payroll_admin") {
+          continue; // Skip non-admin employees
+        }
+
+        const isMatch = await bcrypt.compare(pin, employee.pinHash);
+        if (isMatch) {
+          matchedAdmin = employee;
+          break;
+        }
+      }
+
+      if (!matchedAdmin) {
+        return res.status(401).json({ message: "Invalid PIN or insufficient permissions" });
+      }
+
+      // Create admin session
+      req.session.adminId = matchedAdmin.id;
+      req.session.adminRole = matchedAdmin.role;
+      req.session.adminCompanyId = matchedAdmin.companyId;
+
+      // Return admin employee data (without PIN hash)
+      const { pinHash, ...adminData } = matchedAdmin;
+      res.json({ admin: adminData });
+    } catch (error: any) {
+      console.error("Admin login error:", error);
+      res.status(400).json({ message: error.message || "Login failed" });
+    }
+  });
+
+  // POST /api/admin/logout - Admin logout
+  app.post("/api/admin/logout", (req, res) => {
+    req.session.destroy((err) => {
+      if (err) {
+        return res.status(500).json({ message: "Logout failed" });
+      }
+      res.json({ message: "Logged out successfully" });
+    });
+  });
+
+  // GET /api/admin/employees/:companyId - Get all employees for admin
+  app.get("/api/admin/employees/:companyId", requireAdmin, async (req, res) => {
+    try {
+      const companyId = parseInt(req.params.companyId);
+      const employees = await storage.getEmployeesByCompany(companyId);
+      
+      // Remove PIN hashes from response
+      const employeesData = employees.map(({ pinHash, ...emp }) => emp);
+      res.json({ employees: employeesData });
+    } catch (error: any) {
+      console.error("Fetch employees error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch employees" });
+    }
+  });
+
+  // POST /api/admin/employees - Create new employee
+  app.post("/api/admin/employees", requireAdmin, async (req, res) => {
+    try {
+      const { displayName, email, pin, role, companyId, faceTemplateUrl, active } = req.body;
+
+      // Validate required fields
+      if (!displayName || !email || !pin || !companyId) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+
+      // Check if email already exists
+      const existingEmployee = await storage.getEmployeeByEmail(email);
+      if (existingEmployee) {
+        return res.status(409).json({ message: "Email already exists" });
+      }
+
+      // Hash PIN
+      const pinHash = await bcrypt.hash(pin, 10);
+
+      // Create employee
+      const employee = await storage.createEmployee({
+        companyId,
+        displayName,
+        email,
+        pinHash,
+        role: role || "employee",
+        faceTemplateUrl: faceTemplateUrl || null,
+        active: active !== undefined ? active : true,
+      });
+
+      // Return without PIN hash
+      const { pinHash: _, ...employeeData } = employee;
+      res.json({ employee: employeeData });
+    } catch (error: any) {
+      console.error("Create employee error:", error);
+      res.status(400).json({ message: error.message || "Failed to create employee" });
+    }
+  });
+
+  // PATCH /api/admin/employees/:id - Update employee
+  app.patch("/api/admin/employees/:id", requireAdmin, async (req, res) => {
+    try {
+      const employeeId = parseInt(req.params.id);
+      const { displayName, email, pin, role, faceTemplateUrl, active } = req.body;
+
+      // First, verify employee belongs to admin's company
+      const existingEmployee = await storage.getEmployee(employeeId);
+      if (!existingEmployee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      
+      if (existingEmployee.companyId !== req.session.adminCompanyId) {
+        return res.status(403).json({ message: "Access denied: Cannot modify employees from other companies" });
+      }
+
+      const updateData: any = {};
+      
+      if (displayName !== undefined) updateData.displayName = displayName;
+      if (email !== undefined) updateData.email = email;
+      if (role !== undefined) updateData.role = role;
+      if (faceTemplateUrl !== undefined) updateData.faceTemplateUrl = faceTemplateUrl;
+      if (active !== undefined) updateData.active = active;
+      
+      // Hash new PIN if provided
+      if (pin) {
+        updateData.pinHash = await bcrypt.hash(pin, 10);
+      }
+
+      const employee = await storage.updateEmployee(employeeId, updateData);
+      
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      // Return without PIN hash
+      const { pinHash: _, ...employeeData } = employee;
+      res.json({ employee: employeeData });
+    } catch (error: any) {
+      console.error("Update employee error:", error);
+      res.status(400).json({ message: error.message || "Failed to update employee" });
+    }
+  });
+
+  // GET /api/admin/punches/:companyId - Get punches for admin with optional filters
+  app.get("/api/admin/punches/:companyId", requireAdmin, async (req, res) => {
+    try {
+      const companyId = parseInt(req.params.companyId);
+      const { employeeId, siteId, limit } = req.query;
+
+      let punches: Punch[] = [];
+
+      if (employeeId) {
+        // Verify employee belongs to admin's company
+        const employee = await storage.getEmployee(parseInt(employeeId as string));
+        if (!employee) {
+          return res.status(404).json({ message: "Employee not found" });
+        }
+        if (employee.companyId !== req.session.adminCompanyId) {
+          return res.status(403).json({ message: "Access denied: Cannot access punches for employees from other companies" });
+        }
+        
+        // Get punches for specific employee
+        punches = await storage.getPunchesByEmployee(
+          parseInt(employeeId as string), 
+          limit ? parseInt(limit as string) : 100
+        );
+      } else if (siteId) {
+        // Verify site belongs to admin's company
+        const site = await storage.getSite(parseInt(siteId as string));
+        if (!site) {
+          return res.status(404).json({ message: "Site not found" });
+        }
+        if (site.companyId !== req.session.adminCompanyId) {
+          return res.status(403).json({ message: "Access denied: Cannot access punches for sites from other companies" });
+        }
+        
+        // Get punches for specific site
+        punches = await storage.getPunchesBySite(
+          parseInt(siteId as string),
+          limit ? parseInt(limit as string) : 100
+        );
+      } else {
+        // Get all punches for company (we'll need to add this method)
+        // For now, return empty array
+        punches = [];
+      }
+
+      res.json({ punches });
+    } catch (error: any) {
+      console.error("Fetch punches error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch punches" });
     }
   });
 
