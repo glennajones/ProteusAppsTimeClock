@@ -16,11 +16,11 @@ The application is a monolithic full-stack application with an Express.js backen
 
 ### Database Architecture
 
-Utilizes PostgreSQL with Drizzle ORM for type-safe operations. The schema design is hierarchical (Companies → Sites → Employees → Punches) and supports multi-location businesses with site-level timezones and geofencing configurations. Key tables include `companies`, `sites`, `employees`, and `punches`. PINs are stored as bcrypt hashes, and timestamps are automatically rounded to the nearest minute.
+Utilizes PostgreSQL with Drizzle ORM for type-safe operations. **Single-tenant design**: each company gets their own dedicated database instance. The schema design is hierarchical (Company → Sites → Employees → Punches) and supports multi-location businesses with site-level timezones and geofencing configurations. Key tables include `companies` (1 record), `sites` (multiple locations), `employees`, and `punches`. PINs are stored as bcrypt hashes, and timestamps are automatically rounded to the nearest minute.
 
 ### Authentication & Authorization
 
-A dual authentication system allows companies to choose either PIN or face recognition. PIN authentication uses a 4-digit PIN with bcrypt hashing. Face Recognition enrolls employees with a face template and uses live camera capture for verification (currently simple image comparison, with future Azure Face API integration planned). Admin portal authentication is session-based, distinct from kiosk authentication, and requires an admin role, enforcing multi-tenant isolation.
+A dual authentication system allows companies to choose either PIN or face recognition. PIN authentication uses a 4-digit PIN with bcrypt hashing. Face Recognition enrolls employees with a face template and uses live camera capture for verification (currently simple image comparison, with future Azure Face API integration planned). Admin portal authentication is session-based, distinct from kiosk authentication, and requires an admin role with session management.
 
 ### API Design
 
@@ -44,7 +44,7 @@ Employs multi-layer validation (Zod schemas, business rules, database constraint
 
 ### Admin Portal (Tier 3)
 
-The in-progress Admin Portal provides secure web-based access for managing employees, viewing punch history, and accessing reports. It features employee management (create, update, list employees), punch history viewing with filters, and placeholder sections for reports and settings. It uses session-based authentication with Express-session and rigorously enforces multi-tenant isolation to prevent cross-company data access.
+The Admin Portal provides secure web-based access for managing employees, viewing punch history, and accessing reports. It features employee management (create, update, list employees), punch history viewing with filters, and placeholder sections for reports and settings. It uses session-based authentication with Express-session (httpOnly cookies, sameSite=lax CSRF protection, 24-hour expiration) and requires admin or payroll_admin role for access.
 
 ## External Dependencies
 
