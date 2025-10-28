@@ -299,7 +299,7 @@ export default function EmployeeDashboardPage() {
                             className={`inline-flex items-center gap-2 px-4 py-2 rounded-md ${
                               punch.type === "IN" 
                                 ? "bg-primary/10 text-primary border border-primary/20" 
-                                : "bg-muted text-muted-foreground border border-border"
+                                : "bg-destructive/10 text-destructive border border-destructive/20"
                             }`}
                             data-testid={`punch-${dayIndex}-${punchIndex}`}
                           >
