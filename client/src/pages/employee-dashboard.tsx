@@ -6,6 +6,7 @@ import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle } from "luci
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours } from "@shared/rules";
 import type { Employee, Punch } from "@shared/schema";
+import { useEffect } from "react";
 
 type DashboardData = {
   currentlyIn: boolean;
@@ -32,15 +33,24 @@ export default function EmployeeDashboardPage() {
   const { toast } = useToast();
 
   // Fetch current employee
-  const { data: employeeData, isLoading: isLoadingEmployee } = useQuery<{ employee: Employee }>({
+  const { data: employeeData, isLoading: isLoadingEmployee, error: employeeError } = useQuery<{ employee: Employee }>({
     queryKey: ["/api/employee/me"],
+    retry: false, // Don't retry on 401
   });
 
   // Fetch dashboard data
-  const { data: dashboard, isLoading: isLoadingDashboard } = useQuery<DashboardData>({
+  const { data: dashboard, isLoading: isLoadingDashboard, error: dashboardError } = useQuery<DashboardData>({
     queryKey: ["/api/employee/dashboard"],
     refetchInterval: 60000, // Refresh every minute to update hours
+    retry: false, // Don't retry on 401
   });
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (employeeError || dashboardError) {
+      window.location.href = "/employee/login";
+    }
+  }, [employeeError, dashboardError]);
 
   // Punch mutation
   const punchMutation = useMutation({
@@ -63,6 +73,12 @@ export default function EmployeeDashboardPage() {
       }, 1500); // Give time to see the success message
     },
     onError: (error: any) => {
+      // Redirect to login on 401
+      if (error.message?.includes("Not authenticated") || error.message?.includes("401")) {
+        window.location.href = "/employee/login";
+        return;
+      }
+      
       toast({
         title: "Error",
         description: error.message || "Failed to record punch",
@@ -77,6 +93,10 @@ export default function EmployeeDashboardPage() {
       await apiRequest("POST", "/api/employee/logout", {});
     },
     onSuccess: () => {
+      window.location.href = "/employee/login";
+    },
+    onError: () => {
+      // Even if logout fails (e.g., 401), still redirect to login
       window.location.href = "/employee/login";
     },
   });
