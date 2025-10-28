@@ -261,9 +261,16 @@ export function getWeekRange(weekStartDay: number, tz: string): { start: Date; e
   const month = parseInt(parts.find(p => p.type === "month")!.value) - 1;
   const day = parseInt(parts.find(p => p.type === "day")!.value);
   
-  // Create today in local time
-  const today = new Date(year, month, day);
-  const currentDay = today.getDay();
+  // Get day of week in the target timezone
+  const dayFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    weekday: "short",
+  });
+  const dayName = dayFormatter.format(now);
+  const dayMap: { [key: string]: number } = {
+    "Sun": 0, "Mon": 1, "Tue": 2, "Wed": 3, "Thu": 4, "Fri": 5, "Sat": 6
+  };
+  const currentDay = dayMap[dayName];
   
   // Calculate days difference to week start
   let daysToSubtract = currentDay - weekStartDay;
