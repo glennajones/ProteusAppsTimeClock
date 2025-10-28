@@ -156,7 +156,7 @@ export default function AdminEmployees() {
       email: "",
       pin: "",
       role: "employee",
-      siteId: "",
+      siteId: "none",
       active: true,
     });
     setEditingEmployee(null);
@@ -170,7 +170,7 @@ export default function AdminEmployees() {
         email: employee.email,
         pin: "",
         role: employee.role,
-        siteId: employee.siteId ? String(employee.siteId) : "",
+        siteId: employee.siteId ? String(employee.siteId) : "none",
         active: employee.active,
       });
     } else {
@@ -188,7 +188,7 @@ export default function AdminEmployees() {
         displayName: formData.displayName,
         email: formData.email,
         role: formData.role,
-        siteId: formData.siteId ? parseInt(formData.siteId) : null,
+        siteId: formData.siteId && formData.siteId !== "none" ? parseInt(formData.siteId) : null,
         active: formData.active,
       };
       
@@ -201,7 +201,7 @@ export default function AdminEmployees() {
       // Create new employee (PIN required)
       const createData = {
         ...formData,
-        siteId: formData.siteId ? parseInt(formData.siteId) : null,
+        siteId: formData.siteId && formData.siteId !== "none" ? parseInt(formData.siteId) : null,
       };
       createMutation.mutate(createData);
     }
@@ -319,7 +319,7 @@ export default function AdminEmployees() {
                     <SelectValue placeholder="Select a site (optional)" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">No Site Assigned</SelectItem>
+                    <SelectItem value="none">No Site Assigned</SelectItem>
                     {sites.map((site) => (
                       <SelectItem key={site.id} value={String(site.id)}>
                         {site.name} ({site.tz})
