@@ -52,11 +52,15 @@ export default function EmployeeDashboardPage() {
       return await response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/employee/dashboard"] });
       toast({
         title: "Success",
-        description: "Punch recorded successfully",
+        description: "Punch recorded successfully. Logging out...",
       });
+      
+      // Auto-logout after successful punch
+      setTimeout(() => {
+        window.location.href = "/employee/login";
+      }, 1500); // Give time to see the success message
     },
     onError: (error: any) => {
       toast({

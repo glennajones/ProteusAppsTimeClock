@@ -216,6 +216,8 @@ export function calculateHoursFromPunches(
  * Get start and end of today in a given timezone
  */
 export function getTodayRange(tz: string): { start: Date; end: Date } {
+  const { zonedTimeToUtc } = require("date-fns-tz");
+  
   const now = new Date();
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
@@ -229,100 +231,157 @@ export function getTodayRange(tz: string): { start: Date; end: Date } {
   const month = parseInt(parts.find(p => p.type === "month")!.value) - 1;
   const day = parseInt(parts.find(p => p.type === "day")!.value);
   
-  const start = new Date(Date.UTC(year, month, day));
-  const end = new Date(Date.UTC(year, month, day, 23, 59, 59, 999));
+  // Create midnight in the target timezone, then convert to UTC
+  const localMidnight = new Date(year, month, day, 0, 0, 0, 0);
+  const start = zonedTimeToUtc(localMidnight, tz);
+  
+  const localEndOfDay = new Date(year, month, day, 23, 59, 59, 999);
+  const end = zonedTimeToUtc(localEndOfDay, tz);
   
   return { start, end };
 }
 
 /**
  * Get start and end of current week based on weekStartDay
+ * Uses timezone-aware date calculation
  */
 export function getWeekRange(weekStartDay: number, tz: string): { start: Date; end: Date } {
+  const { zonedTimeToUtc } = require("date-fns-tz");
+  
   const now = new Date();
-  const currentDay = now.getDay();
+  
+  // Get current date in the specified timezone
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  
+  const parts = formatter.formatToParts(now);
+  const year = parseInt(parts.find(p => p.type === "year")!.value);
+  const month = parseInt(parts.find(p => p.type === "month")!.value) - 1;
+  const day = parseInt(parts.find(p => p.type === "day")!.value);
+  
+  // Create today in local time
+  const today = new Date(year, month, day);
+  const currentDay = today.getDay();
   
   // Calculate days difference to week start
   let daysToSubtract = currentDay - weekStartDay;
   if (daysToSubtract < 0) daysToSubtract += 7;
   
-  const weekStart = new Date(now);
-  weekStart.setDate(now.getDate() - daysToSubtract);
-  weekStart.setHours(0, 0, 0, 0);
+  // Calculate week start and end in local time
+  const weekStartLocal = new Date(year, month, day - daysToSubtract, 0, 0, 0, 0);
+  const weekEndLocal = new Date(year, month, day - daysToSubtract + 6, 23, 59, 59, 999);
   
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 6);
-  weekEnd.setHours(23, 59, 59, 999);
+  // Convert to UTC
+  const start = zonedTimeToUtc(weekStartLocal, tz);
+  const end = zonedTimeToUtc(weekEndLocal, tz);
   
-  return { start: weekStart, end: weekEnd };
+  return { start, end };
 }
 
 /**
  * Get start and end of current pay period
+ * Uses timezone-aware date calculation
  */
 export function getPayPeriodRange(
   payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly",
   payPeriodStartDate: Date,
-  weekStartDay: number
+  weekStartDay: number,
+  tz: string
 ): { start: Date; end: Date } {
+  const { zonedTimeToUtc } = require("date-fns-tz");
+  
   const now = new Date();
   
   if (payPeriodType === "weekly") {
-    return getWeekRange(weekStartDay, "UTC");
+    return getWeekRange(weekStartDay, tz);
   }
+  
+  // Get current date in the specified timezone
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  
+  const parts = formatter.formatToParts(now);
+  const year = parseInt(parts.find(p => p.type === "year")!.value);
+  const month = parseInt(parts.find(p => p.type === "month")!.value) - 1;
+  const day = parseInt(parts.find(p => p.type === "day")!.value);
+  
+  const today = new Date(year, month, day);
   
   if (payPeriodType === "bi-weekly") {
     const startDate = new Date(payPeriodStartDate);
-    const daysSinceStart = Math.floor((now.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+    const startDateLocal = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+    
+    const daysSinceStart = Math.floor((today.getTime() - startDateLocal.getTime()) / (1000 * 60 * 60 * 24));
     const periodNumber = Math.floor(daysSinceStart / 14);
     
-    const periodStart = new Date(startDate);
-    periodStart.setDate(startDate.getDate() + (periodNumber * 14));
-    periodStart.setHours(0, 0, 0, 0);
+    const periodStartLocal = new Date(startDateLocal);
+    periodStartLocal.setDate(startDateLocal.getDate() + (periodNumber * 14));
+    periodStartLocal.setHours(0, 0, 0, 0);
     
-    const periodEnd = new Date(periodStart);
-    periodEnd.setDate(periodStart.getDate() + 13);
-    periodEnd.setHours(23, 59, 59, 999);
+    const periodEndLocal = new Date(periodStartLocal);
+    periodEndLocal.setDate(periodStartLocal.getDate() + 13);
+    periodEndLocal.setHours(23, 59, 59, 999);
     
-    return { start: periodStart, end: periodEnd };
+    const start = zonedTimeToUtc(periodStartLocal, tz);
+    const end = zonedTimeToUtc(periodEndLocal, tz);
+    
+    return { start, end };
   }
   
   if (payPeriodType === "semi-monthly") {
-    const currentDate = now.getDate();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const currentDate = day;
+    const currentMonth = month;
+    const currentYear = year;
     
     if (currentDate <= 15) {
+      const startLocal = new Date(currentYear, currentMonth, 1, 0, 0, 0);
+      const endLocal = new Date(currentYear, currentMonth, 15, 23, 59, 59, 999);
       return {
-        start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
-        end: new Date(currentYear, currentMonth, 15, 23, 59, 59, 999),
+        start: zonedTimeToUtc(startLocal, tz),
+        end: zonedTimeToUtc(endLocal, tz),
       };
     } else {
       const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const startLocal = new Date(currentYear, currentMonth, 16, 0, 0, 0);
+      const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
       return {
-        start: new Date(currentYear, currentMonth, 16, 0, 0, 0),
-        end: new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999),
+        start: zonedTimeToUtc(startLocal, tz),
+        end: zonedTimeToUtc(endLocal, tz),
       };
     }
   }
   
   if (payPeriodType === "monthly") {
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const currentMonth = month;
+    const currentYear = year;
     const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
     
+    const startLocal = new Date(currentYear, currentMonth, 1, 0, 0, 0);
+    const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
+    
     return {
-      start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
-      end: new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999),
+      start: zonedTimeToUtc(startLocal, tz),
+      end: zonedTimeToUtc(endLocal, tz),
     };
   }
   
   // Fallback to current month
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
+  const currentMonth = month;
+  const currentYear = year;
+  const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+  const startLocal = new Date(currentYear, currentMonth, 1, 0, 0, 0);
+  const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
   return {
-    start: new Date(currentYear, currentMonth, 1, 0, 0, 0),
-    end: new Date(currentYear, currentMonth + 1, 0, 23, 59, 59, 999),
+    start: zonedTimeToUtc(startLocal, tz),
+    end: zonedTimeToUtc(endLocal, tz),
   };
 }
 

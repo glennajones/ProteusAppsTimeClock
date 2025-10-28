@@ -564,12 +564,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { getTodayRange, getWeekRange, getPayPeriodRange, calculateHoursFromPunches } = await import("@shared/rules");
       
       const now = new Date();
-      const todayRange = getTodayRange("America/New_York"); // TODO: Use site timezone
-      const weekRange = getWeekRange(company.weekStartDay, "America/New_York");
+      const tz = "America/New_York"; // TODO: Use site timezone
+      const todayRange = getTodayRange(tz);
+      const weekRange = getWeekRange(company.weekStartDay, tz);
       const payPeriodRange = getPayPeriodRange(
         company.payPeriodType, 
         new Date(company.payPeriodStartDate),
-        company.weekStartDay
+        company.weekStartDay,
+        tz
       );
       
       // Filter punches by time ranges
