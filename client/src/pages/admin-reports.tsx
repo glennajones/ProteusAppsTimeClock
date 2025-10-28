@@ -1,7 +1,15 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart3, TrendingUp, Users, Clock } from "lucide-react";
+import { BarChart3, TrendingUp, Users, Clock, Download, Filter } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useState } from "react";
+import { format, subDays } from "date-fns";
+import type { Employee } from "@shared/schema";
 
 interface ReportsSummary {
   totalEmployees: number;
@@ -10,13 +18,77 @@ interface ReportsSummary {
   avgHoursPerWeek: number;
 }
 
+interface DetailedReport {
+  employeeId: number;
+  displayName: string;
+  email: string;
+  totalHours: number;
+  punchCount: number;
+}
+
 export default function AdminReports() {
+  // State for date range and employee filter
+  const [startDate, setStartDate] = useState(format(subDays(new Date(), 30), "yyyy-MM-dd"));
+  const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("all");
+
   // Fetch summary statistics
   const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: ReportsSummary }>({
     queryKey: ["/api/admin/reports/summary"],
   });
 
+  // Fetch employees for filter dropdown
+  const { data: employeesData } = useQuery<{ employees: Employee[] }>({
+    queryKey: ["/api/admin/employees"],
+  });
+
+  // Fetch detailed reports
+  const { data: detailedData, isLoading: detailedLoading } = useQuery<{ reports: DetailedReport[] }>({
+    queryKey: ["/api/admin/reports/detailed", startDate, endDate, selectedEmployeeId],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        startDate,
+        endDate,
+      });
+      if (selectedEmployeeId !== "all") {
+        params.append("employeeId", selectedEmployeeId);
+      }
+      const response = await fetch(`/api/admin/reports/detailed?${params}`, {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Failed to fetch detailed reports");
+      return response.json();
+    },
+  });
+
   const summary = summaryData?.summary;
+  const employees = employeesData?.employees || [];
+  const reports = detailedData?.reports || [];
+
+  const handleExportCSV = () => {
+    if (reports.length === 0) return;
+
+    const headers = ["Employee Name", "Email", "Total Hours", "Punch Count"];
+    const rows = reports.map(r => [
+      r.displayName,
+      r.email,
+      r.totalHours.toFixed(2),
+      r.punchCount.toString(),
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map(row => row.join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `hours-report-${startDate}-to-${endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-6">
@@ -125,29 +197,127 @@ export default function AdminReports() {
         </Card>
       </div>
 
-      {/* Placeholder for detailed reports */}
+      {/* Detailed Reports */}
       <Card>
         <CardHeader>
-          <CardTitle>Detailed Reports</CardTitle>
+          <CardTitle>Hours Worked Report</CardTitle>
           <CardDescription>
-            Advanced analytics and reporting features
+            View employee hours breakdown by date range
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <div className="text-center py-12 space-y-3">
-            <div className="flex justify-center">
-              <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
-                <BarChart3 className="h-8 w-8 text-muted-foreground" />
-              </div>
+        <CardContent className="space-y-6">
+          {/* Filters */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="startDate">Start Date</Label>
+              <Input
+                id="startDate"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                data-testid="input-start-date"
+              />
             </div>
-            <div className="space-y-1">
-              <p className="font-semibold text-lg">Coming Soon</p>
-              <p className="text-muted-foreground max-w-md mx-auto">
-                Detailed reports including hours worked, overtime tracking, payroll summaries,
-                and custom date range filtering will be available in a future update.
-              </p>
+
+            <div className="space-y-2">
+              <Label htmlFor="endDate">End Date</Label>
+              <Input
+                id="endDate"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                data-testid="input-end-date"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="employee">Employee</Label>
+              <Select value={selectedEmployeeId} onValueChange={setSelectedEmployeeId}>
+                <SelectTrigger id="employee" data-testid="select-employee-filter">
+                  <SelectValue placeholder="All Employees" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Employees</SelectItem>
+                  {employees.map((emp) => (
+                    <SelectItem key={emp.id} value={String(emp.id)}>
+                      {emp.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
+
+          {/* Export Button */}
+          <div className="flex justify-end">
+            <Button
+              onClick={handleExportCSV}
+              disabled={reports.length === 0}
+              variant="outline"
+              data-testid="button-export-csv"
+            >
+              <Download className="h-4 w-4 mr-2" />
+              Export to CSV
+            </Button>
+          </div>
+
+          {/* Reports Table */}
+          {detailedLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : reports.length === 0 ? (
+            <div className="text-center py-12 space-y-3">
+              <div className="flex justify-center">
+                <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                  <BarChart3 className="h-8 w-8 text-muted-foreground" />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <p className="font-semibold text-lg">No Data Found</p>
+                <p className="text-muted-foreground max-w-md mx-auto">
+                  No punch records found for the selected date range and employee filter.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="border rounded-md">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Employee Name</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead className="text-right">Total Hours</TableHead>
+                    <TableHead className="text-right">Punch Count</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {reports.map((report) => (
+                    <TableRow key={report.employeeId} data-testid={`row-report-${report.employeeId}`}>
+                      <TableCell className="font-medium">{report.displayName}</TableCell>
+                      <TableCell className="text-muted-foreground">{report.email}</TableCell>
+                      <TableCell className="text-right font-mono">
+                        {report.totalHours.toFixed(2)} hrs
+                      </TableCell>
+                      <TableCell className="text-right">{report.punchCount}</TableCell>
+                    </TableRow>
+                  ))}
+                  {/* Summary Row */}
+                  <TableRow className="font-bold bg-muted/50">
+                    <TableCell colSpan={2}>Total</TableCell>
+                    <TableCell className="text-right font-mono">
+                      {reports.reduce((sum, r) => sum + r.totalHours, 0).toFixed(2)} hrs
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {reports.reduce((sum, r) => sum + r.punchCount, 0)}
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
