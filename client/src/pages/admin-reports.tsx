@@ -1,7 +1,23 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BarChart3, TrendingUp, Users, Clock } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Skeleton } from "@/components/ui/skeleton";
+
+interface ReportsSummary {
+  totalEmployees: number;
+  punchesToday: number;
+  clockedInCount: number;
+  avgHoursPerWeek: number;
+}
 
 export default function AdminReports() {
+  // Fetch summary statistics
+  const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: ReportsSummary }>({
+    queryKey: ["/api/admin/reports/summary"],
+  });
+
+  const summary = summaryData?.summary;
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -26,7 +42,13 @@ export default function AdminReports() {
                 <Users className="h-6 w-6 text-primary" />
               </div>
               <div>
-                <div className="text-3xl font-bold" data-testid="text-total-employees">—</div>
+                {summaryLoading ? (
+                  <Skeleton className="h-9 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold" data-testid="text-total-employees">
+                    {summary?.totalEmployees ?? 0}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground">Active accounts</p>
               </div>
             </div>
@@ -43,7 +65,13 @@ export default function AdminReports() {
                 <Clock className="h-6 w-6 text-green-600" />
               </div>
               <div>
-                <div className="text-3xl font-bold" data-testid="text-punches-today">—</div>
+                {summaryLoading ? (
+                  <Skeleton className="h-9 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold" data-testid="text-punches-today">
+                    {summary?.punchesToday ?? 0}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground">Clock in/out events</p>
               </div>
             </div>
@@ -60,7 +88,13 @@ export default function AdminReports() {
                 <TrendingUp className="h-6 w-6 text-blue-600" />
               </div>
               <div>
-                <div className="text-3xl font-bold" data-testid="text-clocked-in">—</div>
+                {summaryLoading ? (
+                  <Skeleton className="h-9 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold" data-testid="text-clocked-in">
+                    {summary?.clockedInCount ?? 0}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground">Active employees</p>
               </div>
             </div>
@@ -77,7 +111,13 @@ export default function AdminReports() {
                 <BarChart3 className="h-6 w-6 text-orange-600" />
               </div>
               <div>
-                <div className="text-3xl font-bold" data-testid="text-avg-hours">—</div>
+                {summaryLoading ? (
+                  <Skeleton className="h-9 w-16" />
+                ) : (
+                  <div className="text-3xl font-bold" data-testid="text-avg-hours">
+                    {summary?.avgHoursPerWeek?.toFixed(1) ?? "0.0"}
+                  </div>
+                )}
                 <p className="text-xs text-muted-foreground">Per employee</p>
               </div>
             </div>
