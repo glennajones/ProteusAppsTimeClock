@@ -2,6 +2,8 @@
  * Business rules and utilities for timeclock functionality
  */
 
+import { fromZonedTime } from "date-fns-tz";
+
 /**
  * Round a punch timestamp to the nearest minute
  */
@@ -216,8 +218,6 @@ export function calculateHoursFromPunches(
  * Get start and end of today in a given timezone
  */
 export function getTodayRange(tz: string): { start: Date; end: Date } {
-  const { zonedTimeToUtc } = require("date-fns-tz");
-  
   const now = new Date();
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
@@ -233,10 +233,10 @@ export function getTodayRange(tz: string): { start: Date; end: Date } {
   
   // Create midnight in the target timezone, then convert to UTC
   const localMidnight = new Date(year, month, day, 0, 0, 0, 0);
-  const start = zonedTimeToUtc(localMidnight, tz);
+  const start = fromZonedTime(localMidnight, tz);
   
   const localEndOfDay = new Date(year, month, day, 23, 59, 59, 999);
-  const end = zonedTimeToUtc(localEndOfDay, tz);
+  const end = fromZonedTime(localEndOfDay, tz);
   
   return { start, end };
 }
@@ -246,8 +246,6 @@ export function getTodayRange(tz: string): { start: Date; end: Date } {
  * Uses timezone-aware date calculation
  */
 export function getWeekRange(weekStartDay: number, tz: string): { start: Date; end: Date } {
-  const { zonedTimeToUtc } = require("date-fns-tz");
-  
   const now = new Date();
   
   // Get current date in the specified timezone
@@ -276,8 +274,8 @@ export function getWeekRange(weekStartDay: number, tz: string): { start: Date; e
   const weekEndLocal = new Date(year, month, day - daysToSubtract + 6, 23, 59, 59, 999);
   
   // Convert to UTC
-  const start = zonedTimeToUtc(weekStartLocal, tz);
-  const end = zonedTimeToUtc(weekEndLocal, tz);
+  const start = fromZonedTime(weekStartLocal, tz);
+  const end = fromZonedTime(weekEndLocal, tz);
   
   return { start, end };
 }
@@ -292,8 +290,6 @@ export function getPayPeriodRange(
   weekStartDay: number,
   tz: string
 ): { start: Date; end: Date } {
-  const { zonedTimeToUtc } = require("date-fns-tz");
-  
   const now = new Date();
   
   if (payPeriodType === "weekly") {
@@ -330,8 +326,8 @@ export function getPayPeriodRange(
     periodEndLocal.setDate(periodStartLocal.getDate() + 13);
     periodEndLocal.setHours(23, 59, 59, 999);
     
-    const start = zonedTimeToUtc(periodStartLocal, tz);
-    const end = zonedTimeToUtc(periodEndLocal, tz);
+    const start = fromZonedTime(periodStartLocal, tz);
+    const end = fromZonedTime(periodEndLocal, tz);
     
     return { start, end };
   }
@@ -345,16 +341,16 @@ export function getPayPeriodRange(
       const startLocal = new Date(currentYear, currentMonth, 1, 0, 0, 0);
       const endLocal = new Date(currentYear, currentMonth, 15, 23, 59, 59, 999);
       return {
-        start: zonedTimeToUtc(startLocal, tz),
-        end: zonedTimeToUtc(endLocal, tz),
+        start: fromZonedTime(startLocal, tz),
+        end: fromZonedTime(endLocal, tz),
       };
     } else {
       const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
       const startLocal = new Date(currentYear, currentMonth, 16, 0, 0, 0);
       const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
       return {
-        start: zonedTimeToUtc(startLocal, tz),
-        end: zonedTimeToUtc(endLocal, tz),
+        start: fromZonedTime(startLocal, tz),
+        end: fromZonedTime(endLocal, tz),
       };
     }
   }
@@ -368,8 +364,8 @@ export function getPayPeriodRange(
     const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
     
     return {
-      start: zonedTimeToUtc(startLocal, tz),
-      end: zonedTimeToUtc(endLocal, tz),
+      start: fromZonedTime(startLocal, tz),
+      end: fromZonedTime(endLocal, tz),
     };
   }
   
@@ -380,8 +376,8 @@ export function getPayPeriodRange(
   const startLocal = new Date(currentYear, currentMonth, 1, 0, 0, 0);
   const endLocal = new Date(currentYear, currentMonth, lastDayOfMonth, 23, 59, 59, 999);
   return {
-    start: zonedTimeToUtc(startLocal, tz),
-    end: zonedTimeToUtc(endLocal, tz),
+    start: fromZonedTime(startLocal, tz),
+    end: fromZonedTime(endLocal, tz),
   };
 }
 
