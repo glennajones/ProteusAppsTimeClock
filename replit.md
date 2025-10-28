@@ -1,8 +1,8 @@
-# TimeClock Kit - Tier 4 (Employee Self-Service Portal)
+# TimeClock Kit - Tier 5 (Reports & Analytics)
 
 ## Overview
 
-TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 4, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), and Employee Self-Service Portal (Tier 4). Future plans include shift rules, payroll export, and advanced reporting.
+TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 5, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), Employee Self-Service Portal (Tier 4), and Reports & Analytics (Tier 5). Future plans include shift rules and advanced export features.
 
 ## User Preferences
 
@@ -81,6 +81,30 @@ The Employee Self-Service Portal provides a unified dashboard where employees ca
 **Portal-Based Punching**: Employees can clock in/out directly from the portal without geolocation requirements (unlike kiosk mode). This allows remote workers or employees without access to the physical kiosk to track their time.
 
 **Auto-Refresh**: Dashboard hours refresh every 60 seconds to keep displayed data current.
+
+### Reports & Analytics (Tier 5)
+
+The Reports & Analytics feature provides comprehensive workforce insights and payroll-ready data export capabilities for administrators. Accessible from the admin portal sidebar, it offers real-time metrics and detailed time tracking reports.
+
+**Summary Dashboard**: Real-time overview cards displaying:
+- Total Employees: Count of active employees in the system
+- Punches Today: Number of clock in/out events for the current day
+- Currently Clocked In: Live count of employees with open shifts
+- Average Hours/Week: Company-wide average weekly hours per employee
+
+**Detailed Reports**: Flexible reporting system with:
+- Date range filters (start/end date) for custom report periods
+- Employee filter dropdown for individual or company-wide reports
+- Hours breakdown table showing per-employee totals, punch counts, and computed hours
+- Automatic handling of open shifts (capped at report end date to prevent inflated hours)
+- Company-scoped data (proper filtering through employee/site relationships)
+
+**CSV Export**: One-click payroll integration with downloadable CSV files containing:
+- Employee name, email, total hours, and punch count
+- Filename includes date range for easy record-keeping
+- Format optimized for import into payroll systems
+
+**Data Integrity**: All calculations use the shared `calculateHoursFromPunches()` business logic with proper timezone handling and range-based capping for accuracy. Reports respect company hierarchy and filter data through employee/site relationships (punches table has no direct companyId column).
 
 ## External Dependencies
 
