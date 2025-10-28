@@ -590,6 +590,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return punchDate >= payPeriodRange.start && punchDate <= payPeriodRange.end;
       });
       
+      // Sort punches chronologically (oldest first) for correct calculation
+      // allPunches come in DESC order (newest first), but calculateHoursFromPunches expects ASC
+      const sortByTime = (a: typeof todayPunches[0], b: typeof todayPunches[0]) => 
+        new Date(a.at).getTime() - new Date(b.at).getTime();
+      
+      todayPunches.sort(sortByTime);
+      weekPunches.sort(sortByTime);
+      payPeriodPunches.sort(sortByTime);
+      
       // Calculate hours
       const dailyHours = calculateHoursFromPunches(todayPunches);
       const weeklyHours = calculateHoursFromPunches(weekPunches);
