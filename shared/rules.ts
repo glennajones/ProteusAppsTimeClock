@@ -183,9 +183,13 @@ export function validateGeofence(
 /**
  * Calculate hours worked from punch pairs
  * Returns total hours as a decimal (e.g., 8.5 for 8 hours 30 minutes)
+ * 
+ * @param punches - Array of punch records (must be sorted by time)
+ * @param rangeEnd - Optional end date to cap open shifts (for reporting)
  */
 export function calculateHoursFromPunches(
-  punches: Array<{ type: "IN" | "OUT"; at: Date | string }>
+  punches: Array<{ type: "IN" | "OUT"; at: Date | string }>,
+  rangeEnd?: Date
 ): number {
   if (punches.length === 0) return 0;
 
@@ -204,10 +208,14 @@ export function calculateHoursFromPunches(
     }
   }
 
-  // If still clocked in, count time until now
+  // If still clocked in, count time until rangeEnd (for reports) or now (for live display)
   if (lastIn) {
-    const duration = new Date().getTime() - lastIn.getTime();
-    totalMilliseconds += duration;
+    const endTime = rangeEnd || new Date();
+    const duration = endTime.getTime() - lastIn.getTime();
+    // Only add duration if positive (in case rangeEnd is before lastIn)
+    if (duration > 0) {
+      totalMilliseconds += duration;
+    }
   }
 
   // Convert milliseconds to hours

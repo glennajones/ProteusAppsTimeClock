@@ -653,7 +653,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      // Calculate average hours per week (last 7 days)
+      // Calculate average hours per week (current week)
       const weekRange = getWeekRange(company.weekStartDay, defaultTz);
       const weekPunches = await storage.getPunchesByDateRange(
         companyId,
@@ -661,11 +661,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         weekRange.end
       );
       
-      // Group punches by employee and calculate total hours
+      // Group punches by employee and calculate total hours (cap at week end)
       const employeeHours = new Map<number, number>();
       for (const employee of activeEmployees) {
-        const empPunches = weekPunches.filter(p => p.employeeId === employee.id);
-        const hours = calculateHoursFromPunches(empPunches);
+        const empPunches = weekPunches.filter(p => p.employeeId === employee.id && p.companyId === companyId);
+        const hours = calculateHoursFromPunches(empPunches, weekRange.end);
         employeeHours.set(employee.id, hours);
       }
       
@@ -692,15 +692,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { startDate, endDate, employeeId } = req.query;
       const companyId = 1; // Single-tenant
       
+      // Validate required parameters
       if (!startDate || !endDate) {
         return res.status(400).json({ message: "Start date and end date are required" });
       }
       
-      const start = new Date(startDate as string);
-      const end = new Date(endDate as string);
+      if (typeof startDate !== "string" || typeof endDate !== "string") {
+        return res.status(400).json({ message: "Invalid parameter type" });
+      }
+      
+      const start = new Date(startDate);
+      const end = new Date(endDate);
       
       if (isNaN(start.getTime()) || isNaN(end.getTime())) {
         return res.status(400).json({ message: "Invalid date format" });
+      }
+      
+      if (start > end) {
+        return res.status(400).json({ message: "Start date must be before end date" });
+      }
+      
+      // Validate and parse employeeId if provided
+      let filterEmployeeId: number | undefined = undefined;
+      if (employeeId) {
+        if (typeof employeeId !== "string") {
+          return res.status(400).json({ message: "Invalid employee ID type" });
+        }
+        filterEmployeeId = parseInt(employeeId, 10);
+        if (isNaN(filterEmployeeId)) {
+          return res.status(400).json({ message: "Invalid employee ID format" });
+        }
+        
+        // Verify employee belongs to this company
+        const employee = await storage.getEmployee(filterEmployeeId);
+        if (!employee || employee.companyId !== companyId) {
+          return res.status(404).json({ message: "Employee not found" });
+        }
       }
       
       // Get punches for the date range
@@ -708,21 +735,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         companyId,
         start,
         end,
-        employeeId ? parseInt(employeeId as string) : undefined
+        filterEmployeeId
       );
       
       // Get all employees (or specific employee)
-      const employees = employeeId
-        ? [await storage.getEmployee(parseInt(employeeId as string))].filter(Boolean)
+      const employees = filterEmployeeId
+        ? [await storage.getEmployee(filterEmployeeId)].filter(Boolean)
         : await storage.getEmployeesByCompany(companyId);
       
-      // Calculate hours for each employee
+      // Calculate hours for each employee (cap open shifts at range end)
       const { calculateHoursFromPunches } = await import("@shared/rules");
       const reports = employees.map(employee => {
         if (!employee) return null;
         
         const empPunches = punches.filter(p => p.employeeId === employee.id);
-        const totalHours = calculateHoursFromPunches(empPunches);
+        const totalHours = calculateHoursFromPunches(empPunches, end);
         const punchCount = empPunches.length;
         
         return {
