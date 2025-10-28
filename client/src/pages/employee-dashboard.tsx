@@ -281,16 +281,14 @@ export default function EmployeeDashboardPage() {
                     return (
                     <div key={date} className="space-y-3">
                       {/* Day Header with Total */}
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-4 w-4 text-muted-foreground" />
-                          <h3 className="font-semibold text-sm text-muted-foreground">
-                            {date}
-                          </h3>
-                        </div>
-                        <div className="text-sm font-semibold text-muted-foreground">
-                          Total: {formatHours(dailyTotal)}
-                        </div>
+                      <div className="flex items-center gap-3">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <h3 className="font-semibold text-sm text-muted-foreground">
+                          {date}
+                        </h3>
+                        <span className="text-sm font-semibold text-muted-foreground">
+                          • Total: {formatHours(dailyTotal)}
+                        </span>
                       </div>
                       
                       {/* Punches for this day as horizontal blocks */}
