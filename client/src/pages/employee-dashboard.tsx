@@ -244,37 +244,72 @@ export default function EmployeeDashboardPage() {
           </Card>
         </div>
 
-        {/* Recent Punches */}
+        {/* Recent Punches - Grouped by Day */}
         <Card>
           <CardHeader>
             <CardTitle>Recent Punches</CardTitle>
-            <CardDescription>Your last 10 clock in/out records</CardDescription>
+            <CardDescription>Your recent clock in/out records grouped by day</CardDescription>
           </CardHeader>
           <CardContent>
             {dashboard?.recentPunches && dashboard.recentPunches.length > 0 ? (
-              <div className="space-y-2">
-                {dashboard.recentPunches.map((punch, index) => (
-                  <div
-                    key={punch.id}
-                    className="flex items-center justify-between p-3 rounded-lg bg-muted"
-                    data-testid={`punch-${index}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`h-2 w-2 rounded-full ${punch.type === "IN" ? "bg-primary" : "bg-muted-foreground"}`} />
-                      <div>
-                        <p className="font-medium">
-                          {punch.type === "IN" ? "Clock In" : "Clock Out"}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatPunchDateTime(new Date(punch.at))}
-                        </p>
+              <div className="space-y-6">
+                {(() => {
+                  // Group punches by day
+                  const punchesByDay = dashboard.recentPunches.reduce((acc, punch) => {
+                    const punchDate = new Date(punch.at);
+                    const dateKey = punchDate.toLocaleDateString('en-US', { 
+                      weekday: 'short', 
+                      month: 'short', 
+                      day: 'numeric',
+                      year: 'numeric'
+                    });
+                    
+                    if (!acc[dateKey]) {
+                      acc[dateKey] = [];
+                    }
+                    acc[dateKey].push(punch);
+                    return acc;
+                  }, {} as Record<string, typeof dashboard.recentPunches>);
+
+                  return Object.entries(punchesByDay).map(([date, punches], dayIndex) => (
+                    <div key={date} className="space-y-3">
+                      {/* Day Header */}
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4 text-muted-foreground" />
+                        <h3 className="font-semibold text-sm text-muted-foreground">
+                          {date}
+                        </h3>
+                      </div>
+                      
+                      {/* Punches for this day as horizontal blocks */}
+                      <div className="flex flex-wrap gap-2">
+                        {punches.map((punch, punchIndex) => (
+                          <div
+                            key={punch.id}
+                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md ${
+                              punch.type === "IN" 
+                                ? "bg-primary/10 text-primary border border-primary/20" 
+                                : "bg-muted text-muted-foreground border border-border"
+                            }`}
+                            data-testid={`punch-${dayIndex}-${punchIndex}`}
+                          >
+                            {punch.type === "IN" ? (
+                              <CheckCircle2 className="h-4 w-4" />
+                            ) : (
+                              <XCircle className="h-4 w-4" />
+                            )}
+                            <span className="font-medium text-sm">
+                              {punch.type}
+                            </span>
+                            <span className="text-sm font-semibold">
+                              {formatPunchTime(new Date(punch.at))}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                    <p className="text-lg font-semibold">
-                      {formatPunchTime(new Date(punch.at))}
-                    </p>
-                  </div>
-                ))}
+                  ));
+                })()}
               </div>
             ) : (
               <p className="text-center text-muted-foreground py-8">
