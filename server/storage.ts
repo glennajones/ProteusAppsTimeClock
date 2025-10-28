@@ -191,14 +191,30 @@ export class DatabaseStorage implements IStorage {
     endDate: Date,
     employeeId?: number
   ): Promise<Punch[]> {
+    // First, get all employee IDs for this company
+    const companyEmployees = await this.getEmployeesByCompany(companyId);
+    const employeeIds = companyEmployees.map(e => e.id);
+    
+    if (employeeIds.length === 0) {
+      return [];
+    }
+
+    // Build conditions for date range and optionally specific employee
     const conditions = [
-      eq(punches.companyId, companyId),
       gte(punches.at, startDate),
       lte(punches.at, endDate),
     ];
 
     if (employeeId) {
+      // Verify employee belongs to company
+      if (!employeeIds.includes(employeeId)) {
+        return [];
+      }
       conditions.push(eq(punches.employeeId, employeeId));
+    } else {
+      // Filter to company employees using IN clause
+      const { inArray } = await import("drizzle-orm");
+      conditions.push(inArray(punches.employeeId, employeeIds));
     }
 
     return await db
@@ -209,10 +225,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getPunchesByCompany(companyId: number, limit: number = 1000): Promise<Punch[]> {
+    // Get all employee IDs for this company
+    const companyEmployees = await this.getEmployeesByCompany(companyId);
+    const employeeIds = companyEmployees.map(e => e.id);
+    
+    if (employeeIds.length === 0) {
+      return [];
+    }
+
+    const { inArray } = await import("drizzle-orm");
     return await db
       .select()
       .from(punches)
-      .where(eq(punches.companyId, companyId))
+      .where(inArray(punches.employeeId, employeeIds))
       .orderBy(desc(punches.at))
       .limit(limit);
   }

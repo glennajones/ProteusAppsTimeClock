@@ -664,7 +664,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Group punches by employee and calculate total hours (cap at week end)
       const employeeHours = new Map<number, number>();
       for (const employee of activeEmployees) {
-        const empPunches = weekPunches.filter(p => p.employeeId === employee.id && p.companyId === companyId);
+        const empPunches = weekPunches.filter(p => p.employeeId === employee.id);
         const hours = calculateHoursFromPunches(empPunches, weekRange.end);
         employeeHours.set(employee.id, hours);
       }
@@ -819,7 +819,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET /api/employee/me - Get current employee info
   app.get("/api/employee/me", requireEmployee, async (req, res) => {
     try {
-      const employee = await storage.getEmployee(req.session.employeeId);
+      const employeeId = req.session.employeeId!; // Guaranteed by requireEmployee middleware
+      const employee = await storage.getEmployee(employeeId);
       
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
@@ -836,7 +837,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // GET /api/employee/dashboard - Get employee dashboard data
   app.get("/api/employee/dashboard", requireEmployee, async (req, res) => {
     try {
-      const employeeId = req.session.employeeId;
+      const employeeId = req.session.employeeId!; // Guaranteed by requireEmployee middleware
       
       // Get employee
       const employee = await storage.getEmployee(employeeId);
