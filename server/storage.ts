@@ -7,7 +7,7 @@ import {
   type Punch, type InsertPunch
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   // Company operations
@@ -36,6 +36,8 @@ export interface IStorage {
   getPunchesByEmployee(employeeId: number, limit?: number): Promise<Punch[]>;
   getPunchesBySite(siteId: number, limit?: number): Promise<Punch[]>;
   getLastPunchForEmployee(employeeId: number): Promise<Punch | undefined>;
+  getPunchesByDateRange(companyId: number, startDate: Date, endDate: Date, employeeId?: number): Promise<Punch[]>;
+  getPunchesByCompany(companyId: number, limit?: number): Promise<Punch[]>;
   createPunch(punch: InsertPunch): Promise<Punch>;
 }
 
@@ -181,6 +183,38 @@ export class DatabaseStorage implements IStorage {
       .values(insertPunch)
       .returning();
     return punch;
+  }
+
+  async getPunchesByDateRange(
+    companyId: number,
+    startDate: Date,
+    endDate: Date,
+    employeeId?: number
+  ): Promise<Punch[]> {
+    const conditions = [
+      eq(punches.companyId, companyId),
+      gte(punches.at, startDate),
+      lte(punches.at, endDate),
+    ];
+
+    if (employeeId) {
+      conditions.push(eq(punches.employeeId, employeeId));
+    }
+
+    return await db
+      .select()
+      .from(punches)
+      .where(and(...conditions))
+      .orderBy(desc(punches.at));
+  }
+
+  async getPunchesByCompany(companyId: number, limit: number = 1000): Promise<Punch[]> {
+    return await db
+      .select()
+      .from(punches)
+      .where(eq(punches.companyId, companyId))
+      .orderBy(desc(punches.at))
+      .limit(limit);
   }
 }
 

@@ -614,6 +614,133 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ==================== ADMIN REPORTS ROUTES ====================
+
+  // GET /api/admin/reports/summary - Get summary statistics
+  app.get("/api/admin/reports/summary", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      
+      // Get company settings for timezone
+      const company = await storage.getCompany(companyId);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      // Get all active employees
+      const activeEmployees = await storage.getActiveEmployees(companyId);
+      const totalEmployees = activeEmployees.length;
+      
+      // Get today's punches (using company's default timezone from first site or UTC)
+      const sites = await storage.getSitesByCompany(companyId);
+      const defaultTz = sites.length > 0 ? sites[0].tz : "UTC";
+      const { getTodayRange, hasOpenShift, calculateHoursFromPunches, getWeekRange } = await import("@shared/rules");
+      const todayRange = getTodayRange(defaultTz);
+      
+      const todayPunches = await storage.getPunchesByDateRange(
+        companyId,
+        todayRange.start,
+        todayRange.end
+      );
+      const punchesToday = todayPunches.length;
+      
+      // Count currently clocked in employees
+      let clockedInCount = 0;
+      for (const employee of activeEmployees) {
+        const recentPunches = await storage.getPunchesByEmployee(employee.id, 50);
+        if (hasOpenShift(recentPunches)) {
+          clockedInCount++;
+        }
+      }
+      
+      // Calculate average hours per week (last 7 days)
+      const weekRange = getWeekRange(company.weekStartDay, defaultTz);
+      const weekPunches = await storage.getPunchesByDateRange(
+        companyId,
+        weekRange.start,
+        weekRange.end
+      );
+      
+      // Group punches by employee and calculate total hours
+      const employeeHours = new Map<number, number>();
+      for (const employee of activeEmployees) {
+        const empPunches = weekPunches.filter(p => p.employeeId === employee.id);
+        const hours = calculateHoursFromPunches(empPunches);
+        employeeHours.set(employee.id, hours);
+      }
+      
+      const totalHours = Array.from(employeeHours.values()).reduce((sum, h) => sum + h, 0);
+      const avgHoursPerWeek = activeEmployees.length > 0 ? totalHours / activeEmployees.length : 0;
+      
+      res.json({
+        summary: {
+          totalEmployees,
+          punchesToday,
+          clockedInCount,
+          avgHoursPerWeek: Math.round(avgHoursPerWeek * 100) / 100, // Round to 2 decimals
+        }
+      });
+    } catch (error: any) {
+      console.error("Get reports summary error:", error);
+      res.status(500).json({ message: error.message || "Failed to get reports summary" });
+    }
+  });
+
+  // GET /api/admin/reports/detailed - Get detailed reports with filters
+  app.get("/api/admin/reports/detailed", requireAdmin, async (req, res) => {
+    try {
+      const { startDate, endDate, employeeId } = req.query;
+      const companyId = 1; // Single-tenant
+      
+      if (!startDate || !endDate) {
+        return res.status(400).json({ message: "Start date and end date are required" });
+      }
+      
+      const start = new Date(startDate as string);
+      const end = new Date(endDate as string);
+      
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+        return res.status(400).json({ message: "Invalid date format" });
+      }
+      
+      // Get punches for the date range
+      const punches = await storage.getPunchesByDateRange(
+        companyId,
+        start,
+        end,
+        employeeId ? parseInt(employeeId as string) : undefined
+      );
+      
+      // Get all employees (or specific employee)
+      const employees = employeeId
+        ? [await storage.getEmployee(parseInt(employeeId as string))].filter(Boolean)
+        : await storage.getEmployeesByCompany(companyId);
+      
+      // Calculate hours for each employee
+      const { calculateHoursFromPunches } = await import("@shared/rules");
+      const reports = employees.map(employee => {
+        if (!employee) return null;
+        
+        const empPunches = punches.filter(p => p.employeeId === employee.id);
+        const totalHours = calculateHoursFromPunches(empPunches);
+        const punchCount = empPunches.length;
+        
+        return {
+          employeeId: employee.id,
+          displayName: employee.displayName,
+          email: employee.email,
+          totalHours: Math.round(totalHours * 100) / 100,
+          punchCount,
+        };
+      }).filter(Boolean);
+      
+      res.json({ reports });
+    } catch (error: any) {
+      console.error("Get detailed reports error:", error);
+      res.status(500).json({ message: error.message || "Failed to get detailed reports" });
+    }
+  });
+
   // ==================== EMPLOYEE PORTAL ROUTES ====================
   
   // POST /api/employee/login - Employee login with PIN
