@@ -33,6 +33,7 @@ export const sites = pgTable("sites", {
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
   companyId: integer("company_id").notNull().references(() => companies.id),
+  siteId: integer("site_id").references(() => sites.id),
   displayName: varchar("display_name", { length: 64 }).notNull(),
   email: varchar("email", { length: 128 }).notNull(),
   pinHash: varchar("pin_hash", { length: 128 }).notNull(),
@@ -64,6 +65,7 @@ export const sitesRelations = relations(sites, ({ one, many }) => ({
     fields: [sites.companyId],
     references: [companies.id],
   }),
+  employees: many(employees),
   punches: many(punches),
 }));
 
@@ -71,6 +73,10 @@ export const employeesRelations = relations(employees, ({ one, many }) => ({
   company: one(companies, {
     fields: [employees.companyId],
     references: [companies.id],
+  }),
+  site: one(sites, {
+    fields: [employees.siteId],
+    references: [sites.id],
   }),
   punches: many(punches),
 }));

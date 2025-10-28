@@ -39,7 +39,14 @@ interface Employee {
   email: string;
   role: string;
   active: boolean;
+  siteId?: number | null;
   faceTemplateUrl?: string | null;
+}
+
+interface Site {
+  id: number;
+  name: string;
+  tz: string;
 }
 
 export default function AdminEmployees() {
@@ -54,6 +61,7 @@ export default function AdminEmployees() {
     email: "",
     pin: "",
     role: "employee",
+    siteId: "",
     active: true,
   });
 
@@ -63,7 +71,14 @@ export default function AdminEmployees() {
     enabled: !!admin,
   });
 
+  // Fetch sites for dropdown
+  const { data: sitesData } = useQuery<{ sites: Site[] }>({
+    queryKey: ["/api/admin/sites"],
+    enabled: !!admin,
+  });
+
   const employees = data?.employees || [];
+  const sites = sitesData?.sites || [];
 
   // Create employee mutation
   const createMutation = useMutation({
@@ -141,6 +156,7 @@ export default function AdminEmployees() {
       email: "",
       pin: "",
       role: "employee",
+      siteId: "",
       active: true,
     });
     setEditingEmployee(null);
@@ -154,6 +170,7 @@ export default function AdminEmployees() {
         email: employee.email,
         pin: "",
         role: employee.role,
+        siteId: employee.siteId ? String(employee.siteId) : "",
         active: employee.active,
       });
     } else {
@@ -171,6 +188,7 @@ export default function AdminEmployees() {
         displayName: formData.displayName,
         email: formData.email,
         role: formData.role,
+        siteId: formData.siteId ? parseInt(formData.siteId) : null,
         active: formData.active,
       };
       
@@ -181,7 +199,11 @@ export default function AdminEmployees() {
       updateMutation.mutate({ id: editingEmployee.id, data: updateData });
     } else {
       // Create new employee (PIN required)
-      createMutation.mutate(formData);
+      const createData = {
+        ...formData,
+        siteId: formData.siteId ? parseInt(formData.siteId) : null,
+      };
+      createMutation.mutate(createData);
     }
   };
 
@@ -283,6 +305,26 @@ export default function AdminEmployees() {
                     <SelectItem value="employee">Employee</SelectItem>
                     <SelectItem value="admin">Admin</SelectItem>
                     <SelectItem value="payroll_admin">Payroll Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="siteId">Assigned Site</Label>
+                <Select
+                  value={formData.siteId}
+                  onValueChange={(value) => setFormData({ ...formData, siteId: value })}
+                >
+                  <SelectTrigger data-testid="select-site">
+                    <SelectValue placeholder="Select a site (optional)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">No Site Assigned</SelectItem>
+                    {sites.map((site) => (
+                      <SelectItem key={site.id} value={String(site.id)}>
+                        {site.name} ({site.tz})
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

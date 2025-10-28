@@ -57,7 +57,6 @@ export default function EmployeeDashboardPage() {
     mutationFn: async (type: "IN" | "OUT") => {
       const response = await apiRequest("POST", "/api/employee/punch", {
         type,
-        siteId: 1, // Default site for MVP
       });
       return await response.json();
     },

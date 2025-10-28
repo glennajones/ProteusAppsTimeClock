@@ -13,16 +13,20 @@ export interface IStorage {
   // Company operations
   getCompany(id: number): Promise<Company | undefined>;
   createCompany(company: InsertCompany): Promise<Company>;
+  updateCompany(id: number, data: Partial<Company>): Promise<Company | undefined>;
   
   // Site operations
   getSite(id: number): Promise<Site | undefined>;
   getSitesByCompany(companyId: number): Promise<Site[]>;
   createSite(site: InsertSite): Promise<Site>;
+  updateSite(id: number, data: Partial<Site>): Promise<Site | undefined>;
+  deleteSite(id: number): Promise<boolean>;
   
   // Employee operations
   getEmployee(id: number): Promise<Employee | undefined>;
   getEmployeeByEmail(email: string): Promise<Employee | undefined>;
   getEmployeesByCompany(companyId: number): Promise<Employee[]>;
+  getEmployeesBySite(siteId: number): Promise<Employee[]>;
   getActiveEmployees(companyId: number): Promise<Employee[]>;
   createEmployee(employee: InsertEmployee): Promise<Employee>;
   updateEmployee(id: number, data: Partial<Employee>): Promise<Employee | undefined>;
@@ -50,6 +54,15 @@ export class DatabaseStorage implements IStorage {
     return company;
   }
 
+  async updateCompany(id: number, data: Partial<Company>): Promise<Company | undefined> {
+    const [company] = await db
+      .update(companies)
+      .set(data)
+      .where(eq(companies.id, id))
+      .returning();
+    return company || undefined;
+  }
+
   // Site operations
   async getSite(id: number): Promise<Site | undefined> {
     const [site] = await db.select().from(sites).where(eq(sites.id, id));
@@ -68,6 +81,23 @@ export class DatabaseStorage implements IStorage {
     return site;
   }
 
+  async updateSite(id: number, data: Partial<Site>): Promise<Site | undefined> {
+    const [site] = await db
+      .update(sites)
+      .set(data)
+      .where(eq(sites.id, id))
+      .returning();
+    return site || undefined;
+  }
+
+  async deleteSite(id: number): Promise<boolean> {
+    const result = await db
+      .delete(sites)
+      .where(eq(sites.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
   // Employee operations
   async getEmployee(id: number): Promise<Employee | undefined> {
     const [employee] = await db.select().from(employees).where(eq(employees.id, id));
@@ -81,6 +111,10 @@ export class DatabaseStorage implements IStorage {
 
   async getEmployeesByCompany(companyId: number): Promise<Employee[]> {
     return await db.select().from(employees).where(eq(employees.companyId, companyId));
+  }
+
+  async getEmployeesBySite(siteId: number): Promise<Employee[]> {
+    return await db.select().from(employees).where(eq(employees.siteId, siteId));
   }
 
   async getActiveEmployees(companyId: number): Promise<Employee[]> {

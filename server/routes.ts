@@ -370,7 +370,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST /api/admin/employees - Create new employee
   app.post("/api/admin/employees", requireAdmin, async (req, res) => {
     try {
-      const { displayName, email, pin, role, faceTemplateUrl, active } = req.body;
+      const { displayName, email, pin, role, siteId, faceTemplateUrl, active } = req.body;
 
       // Validate required fields
       if (!displayName || !email || !pin) {
@@ -393,6 +393,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email,
         pinHash,
         role: role || "employee",
+        siteId: siteId || null,
         faceTemplateUrl: faceTemplateUrl || null,
         active: active !== undefined ? active : true,
       });
@@ -410,13 +411,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/admin/employees/:id", requireAdmin, async (req, res) => {
     try {
       const employeeId = parseInt(req.params.id);
-      const { displayName, email, pin, role, faceTemplateUrl, active } = req.body;
+      const { displayName, email, pin, role, siteId, faceTemplateUrl, active } = req.body;
 
       const updateData: any = {};
       
       if (displayName !== undefined) updateData.displayName = displayName;
       if (email !== undefined) updateData.email = email;
       if (role !== undefined) updateData.role = role;
+      if (siteId !== undefined) updateData.siteId = siteId;
       if (faceTemplateUrl !== undefined) updateData.faceTemplateUrl = faceTemplateUrl;
       if (active !== undefined) updateData.active = active;
       
@@ -469,6 +471,146 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error("Fetch punches error:", error);
       res.status(400).json({ message: error.message || "Failed to fetch punches" });
+    }
+  });
+
+  // GET /api/admin/company/settings - Get company settings
+  app.get("/api/admin/company/settings", requireAdmin, async (req, res) => {
+    try {
+      // Single-tenant: always use companyId=1
+      const company = await storage.getCompany(1);
+      
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      res.json(company);
+    } catch (error: any) {
+      console.error("Fetch company settings error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch company settings" });
+    }
+  });
+
+  // PUT /api/admin/company/settings - Update company settings
+  app.put("/api/admin/company/settings", requireAdmin, async (req, res) => {
+    try {
+      const { payPeriodType, payPeriodStartDate, weekStartDay } = req.body;
+      
+      const updateData: Partial<any> = {};
+      
+      if (payPeriodType !== undefined) updateData.payPeriodType = payPeriodType;
+      if (payPeriodStartDate !== undefined) updateData.payPeriodStartDate = new Date(payPeriodStartDate);
+      if (weekStartDay !== undefined) updateData.weekStartDay = parseInt(weekStartDay);
+      
+      // Single-tenant: always use companyId=1
+      const company = await storage.updateCompany(1, updateData);
+      
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      res.json(company);
+    } catch (error: any) {
+      console.error("Update company settings error:", error);
+      res.status(400).json({ message: error.message || "Failed to update company settings" });
+    }
+  });
+
+  // GET /api/admin/sites - Get all sites
+  app.get("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      // Single-tenant: always use companyId=1
+      const sites = await storage.getSitesByCompany(1);
+      res.json({ sites });
+    } catch (error: any) {
+      console.error("Fetch sites error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch sites" });
+    }
+  });
+
+  // POST /api/admin/sites - Create new site
+  app.post("/api/admin/sites", requireAdmin, async (req, res) => {
+    try {
+      const { name, tz, address, geofenceType, geofenceCenter, geofenceRadiusM, geofencePolygon } = req.body;
+      
+      if (!name || !tz) {
+        return res.status(400).json({ message: "Name and timezone are required" });
+      }
+      
+      const site = await storage.createSite({
+        companyId: 1,
+        name,
+        tz,
+        address: address || null,
+        geofenceType: geofenceType || "none",
+        geofenceCenter: geofenceCenter || null,
+        geofenceRadiusM: geofenceRadiusM || null,
+        geofencePolygon: geofencePolygon || null,
+      });
+      
+      res.json({ site });
+    } catch (error: any) {
+      console.error("Create site error:", error);
+      res.status(400).json({ message: error.message || "Failed to create site" });
+    }
+  });
+
+  // PUT /api/admin/sites/:id - Update site
+  app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const siteId = parseInt(req.params.id);
+      const { name, tz, address, geofenceType, geofenceCenter, geofenceRadiusM, geofencePolygon } = req.body;
+      
+      const updateData: Partial<any> = {};
+      
+      if (name !== undefined) updateData.name = name;
+      if (tz !== undefined) updateData.tz = tz;
+      if (address !== undefined) updateData.address = address;
+      if (geofenceType !== undefined) updateData.geofenceType = geofenceType;
+      if (geofenceCenter !== undefined) updateData.geofenceCenter = geofenceCenter;
+      if (geofenceRadiusM !== undefined) updateData.geofenceRadiusM = geofenceRadiusM;
+      if (geofencePolygon !== undefined) updateData.geofencePolygon = geofencePolygon;
+      
+      const site = await storage.updateSite(siteId, updateData);
+      
+      if (!site) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+      
+      res.json({ site });
+    } catch (error: any) {
+      console.error("Update site error:", error);
+      res.status(400).json({ message: error.message || "Failed to update site" });
+    }
+  });
+
+  // DELETE /api/admin/sites/:id - Delete site
+  app.delete("/api/admin/sites/:id", requireAdmin, async (req, res) => {
+    try {
+      const siteId = parseInt(req.params.id);
+      
+      // Check if site has any punch history
+      const punches = await storage.getPunchesBySite(siteId, 1);
+      if (punches.length > 0) {
+        return res.status(400).json({ message: "Cannot delete site with punch history" });
+      }
+      
+      // Check if site has any employees assigned
+      const employees = await storage.getEmployeesBySite(siteId);
+      if (employees.length > 0) {
+        return res.status(400).json({ message: "Cannot delete site with assigned employees. Please reassign employees first." });
+      }
+      
+      const deleted = await storage.deleteSite(siteId);
+      
+      if (!deleted) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+      
+      res.json({ message: "Site deleted successfully" });
+    } catch (error: any) {
+      console.error("Delete site error:", error);
+      res.status(400).json({ message: error.message || "Failed to delete site" });
     }
   });
 
@@ -637,22 +779,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/employee/punch", requireEmployee, async (req, res) => {
     try {
       const employeeId = req.session.employeeId;
-      const { type, siteId } = req.body;
-      
-      if (!type || !siteId) {
-        return res.status(400).json({ message: "Type and siteId are required" });
+      if (!employeeId) {
+        return res.status(401).json({ message: "Not authenticated" });
       }
       
-      // Get employee
+      const { type } = req.body;
+      
+      if (!type) {
+        return res.status(400).json({ message: "Type is required" });
+      }
+      
+      // Get employee with assigned site
       const employee = await storage.getEmployee(employeeId);
       if (!employee || !employee.active) {
         return res.status(404).json({ message: "Employee not found or inactive" });
       }
       
+      // Use employee's assigned site
+      if (!employee.siteId) {
+        return res.status(400).json({ message: "No site assigned to your account. Please contact your administrator." });
+      }
+      
       // Get site
-      const site = await storage.getSite(siteId);
+      const site = await storage.getSite(employee.siteId);
       if (!site) {
-        return res.status(404).json({ message: "Site not found" });
+        return res.status(404).json({ message: "Assigned site not found" });
       }
       
       // Validate punch sequence
@@ -669,7 +820,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Create punch (no geolocation from portal)
       const punchData = {
         employeeId,
-        siteId,
+        siteId: employee.siteId,
         type,
         at: roundPunch(new Date()),
         lat: null,
