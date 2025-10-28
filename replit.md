@@ -16,7 +16,7 @@ The application is a monolithic full-stack application with an Express.js backen
 
 ### Database Architecture
 
-Utilizes PostgreSQL with Drizzle ORM for type-safe operations. **Single-tenant design**: each company gets their own dedicated database instance. The schema design is hierarchical (Company → Sites → Employees → Punches) and supports multi-location businesses with site-level timezones and geofencing configurations. Key tables include `companies` (1 record), `sites` (multiple locations), `employees`, and `punches`. PINs are stored as bcrypt hashes, and timestamps are automatically rounded to the nearest minute.
+Utilizes PostgreSQL with Drizzle ORM for type-safe operations. **Single-tenant design**: each company gets their own dedicated database instance. The schema design is hierarchical (Company → Sites → Employees → Punches) and supports multi-location businesses with site-level timezones and geofencing configurations. Key tables include `companies` (1 record with pay period settings), `sites` (multiple locations with timezone and geofence config), `employees` (with assigned site_id), and `punches`. PINs are stored as bcrypt hashes, and timestamps are automatically rounded to the nearest minute. **Site Assignment**: Each employee is assigned to a specific site via the `site_id` field in their profile (set by admins), which determines their timezone and geofencing rules for punches.
 
 ### Authentication & Authorization
 
@@ -48,7 +48,19 @@ Employs multi-layer validation (Zod schemas, business rules, database constraint
 
 ### Admin Portal (Tier 3)
 
-The Admin Portal provides secure web-based access for managing employees, viewing punch history, and accessing reports. It features employee management (create, update, list employees), punch history viewing with filters, and placeholder sections for reports and settings. It uses session-based authentication with Express-session (httpOnly cookies, sameSite=lax CSRF protection, 24-hour expiration) and requires admin or payroll_admin role for access.
+The Admin Portal provides secure web-based access for managing employees, viewing punch history, and configuring system settings. It uses session-based authentication with Express-session (httpOnly cookies, sameSite=lax CSRF protection, 24-hour expiration) and requires admin or payroll_admin role for access.
+
+**Employee Management**: Create, update, and list employees with site assignment. Each employee must be assigned to a site, which determines their timezone and geofencing rules.
+
+**Punch History**: View all employee punches with filters for date range and employee selection.
+
+**Admin Settings**: Comprehensive settings interface with three tabs:
+
+- **Company Settings**: Configure company-wide settings including pay period type (weekly, bi-weekly, semi-monthly, monthly), pay period anchor date, week start day (for weekly calculations), and authentication method (PIN or Face Recognition).
+
+- **Sites Management**: Full CRUD operations for managing sites (locations). Each site includes name, address, searchable timezone dropdown (curated list of common timezones), and manual geofencing configuration (none, radius-based, or polygon-based). Sites cannot be deleted if they have associated punch history or assigned employees. Geofencing supports radius-based (center coordinates + radius in meters) and polygon-based (array of lat/lng coordinates) validation.
+
+- **System Settings**: Placeholder for future system-wide configuration options.
 
 ### Employee Self-Service Portal (Tier 4)
 
