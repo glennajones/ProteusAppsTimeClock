@@ -4,7 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useToast } from "@/hooks/use-toast";
 import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { formatPunchTime, formatPunchDateTime, formatHours } from "@shared/rules";
+import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
 import type { Employee, Punch } from "@shared/schema";
 import { useEffect } from "react";
 
@@ -271,14 +271,26 @@ export default function EmployeeDashboardPage() {
                     return acc;
                   }, {} as Record<string, typeof dashboard.recentPunches>);
 
-                  return Object.entries(punchesByDay).map(([date, punches], dayIndex) => (
+                  return Object.entries(punchesByDay).map(([date, punches], dayIndex) => {
+                    // Calculate total hours for this day
+                    const sortedPunches = [...punches].sort((a, b) => 
+                      new Date(a.at).getTime() - new Date(b.at).getTime()
+                    );
+                    const dailyTotal = calculateHoursFromPunches(sortedPunches);
+                    
+                    return (
                     <div key={date} className="space-y-3">
-                      {/* Day Header */}
-                      <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-muted-foreground" />
-                        <h3 className="font-semibold text-sm text-muted-foreground">
-                          {date}
-                        </h3>
+                      {/* Day Header with Total */}
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Calendar className="h-4 w-4 text-muted-foreground" />
+                          <h3 className="font-semibold text-sm text-muted-foreground">
+                            {date}
+                          </h3>
+                        </div>
+                        <div className="text-sm font-semibold text-muted-foreground">
+                          Total: {formatHours(dailyTotal)}
+                        </div>
                       </div>
                       
                       {/* Punches for this day as horizontal blocks */}
@@ -308,7 +320,8 @@ export default function EmployeeDashboardPage() {
                         ))}
                       </div>
                     </div>
-                  ));
+                    );
+                  });
                 })()}
               </div>
             ) : (
