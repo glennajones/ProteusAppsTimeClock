@@ -62,12 +62,21 @@ export default function KioskPage() {
         setShowAdminChoice(true);
       }
     },
-    onError: () => {
-      toast({
-        title: "Invalid PIN",
-        description: "Please try again",
-        variant: "destructive",
-      });
+    onError: (error: any) => {
+      // Check if this is a maintenance mode error (503)
+      if (error?.message?.toLowerCase().includes("maintenance")) {
+        toast({
+          title: "System Maintenance",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Invalid PIN",
+          description: "Please try again",
+          variant: "destructive",
+        });
+      }
       setPin("");
     },
   });
@@ -91,12 +100,21 @@ export default function KioskPage() {
         setShowAdminChoice(true);
       }
     },
-    onError: () => {
-      toast({
-        title: "Face Not Recognized",
-        description: "Please try again",
-        variant: "destructive",
-      });
+    onError: (error: any) => {
+      // Check if this is a maintenance mode error (503)
+      if (error?.message?.toLowerCase().includes("maintenance")) {
+        toast({
+          title: "System Maintenance",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Face Not Recognized",
+          description: "Please try again",
+          variant: "destructive",
+        });
+      }
       setCapturedFaceImage(null);
     },
   });
