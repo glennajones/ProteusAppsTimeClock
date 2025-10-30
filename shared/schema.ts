@@ -55,10 +55,35 @@ export const punches = pgTable("punches", {
   deviceId: varchar("device_id", { length: 128 }),
 });
 
+// System Settings table (one row per company)
+export const systemSettings = pgTable("system_settings", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  maintenanceMode: boolean("maintenance_mode").default(false).notNull(),
+  maintenanceModeMessage: varchar("maintenance_mode_message", { length: 255 }).default("System is currently under maintenance. Please try again later."),
+  alertPunchFailures: boolean("alert_punch_failures").default(false).notNull(),
+  alertGeofenceViolations: boolean("alert_geofence_violations").default(false).notNull(),
+  alertEmail: varchar("alert_email", { length: 128 }),
+});
+
+// Activity Logs table (audit trail)
+export const activityLogs = pgTable("activity_logs", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  employeeId: integer("employee_id").references(() => employees.id),
+  action: varchar("action", { length: 64 }).notNull(),
+  entityType: varchar("entity_type", { length: 32 }),
+  entityId: integer("entity_id"),
+  details: varchar("details", { length: 500 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 // Relations
-export const companiesRelations = relations(companies, ({ many }) => ({
+export const companiesRelations = relations(companies, ({ many, one }) => ({
   sites: many(sites),
   employees: many(employees),
+  systemSettings: one(systemSettings),
+  activityLogs: many(activityLogs),
 }));
 
 export const sitesRelations = relations(sites, ({ one, many }) => ({
@@ -93,6 +118,24 @@ export const punchesRelations = relations(punches, ({ one }) => ({
   }),
 }));
 
+export const systemSettingsRelations = relations(systemSettings, ({ one }) => ({
+  company: one(companies, {
+    fields: [systemSettings.companyId],
+    references: [companies.id],
+  }),
+}));
+
+export const activityLogsRelations = relations(activityLogs, ({ one }) => ({
+  company: one(companies, {
+    fields: [activityLogs.companyId],
+    references: [companies.id],
+  }),
+  employee: one(employees, {
+    fields: [activityLogs.employeeId],
+    references: [employees.id],
+  }),
+}));
+
 // Insert schemas
 export const insertCompanySchema = createInsertSchema(companies).omit({
   id: true,
@@ -110,6 +153,15 @@ export const insertPunchSchema = createInsertSchema(punches).omit({
   id: true,
 });
 
+export const insertSystemSettingsSchema = createInsertSchema(systemSettings).omit({
+  id: true,
+});
+
+export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
 export type Company = typeof companies.$inferSelect;
 export type InsertCompany = z.infer<typeof insertCompanySchema>;
@@ -122,6 +174,12 @@ export type InsertEmployee = z.infer<typeof insertEmployeeSchema>;
 
 export type Punch = typeof punches.$inferSelect;
 export type InsertPunch = z.infer<typeof insertPunchSchema>;
+
+export type SystemSettings = typeof systemSettings.$inferSelect;
+export type InsertSystemSettings = z.infer<typeof insertSystemSettingsSchema>;
+
+export type ActivityLog = typeof activityLogs.$inferSelect;
+export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
 
 // Additional schemas for API operations
 export const pinVerificationSchema = z.object({

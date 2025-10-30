@@ -1,10 +1,12 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
-  companies, sites, employees, punches,
+  companies, sites, employees, punches, systemSettings, activityLogs,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Employee, type InsertEmployee,
-  type Punch, type InsertPunch
+  type Punch, type InsertPunch,
+  type SystemSettings, type InsertSystemSettings,
+  type ActivityLog, type InsertActivityLog
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -39,6 +41,15 @@ export interface IStorage {
   getPunchesByDateRange(companyId: number, startDate: Date, endDate: Date, employeeId?: number): Promise<Punch[]>;
   getPunchesByCompany(companyId: number, limit?: number): Promise<Punch[]>;
   createPunch(punch: InsertPunch): Promise<Punch>;
+  
+  // System Settings operations
+  getSystemSettings(companyId: number): Promise<SystemSettings | undefined>;
+  createSystemSettings(settings: InsertSystemSettings): Promise<SystemSettings>;
+  updateSystemSettings(companyId: number, data: Partial<SystemSettings>): Promise<SystemSettings | undefined>;
+  
+  // Activity Log operations
+  getActivityLogs(companyId: number, limit?: number): Promise<ActivityLog[]>;
+  createActivityLog(log: InsertActivityLog): Promise<ActivityLog>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -240,6 +251,50 @@ export class DatabaseStorage implements IStorage {
       .where(inArray(punches.employeeId, employeeIds))
       .orderBy(desc(punches.at))
       .limit(limit);
+  }
+
+  // System Settings operations
+  async getSystemSettings(companyId: number): Promise<SystemSettings | undefined> {
+    const [settings] = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.companyId, companyId));
+    return settings || undefined;
+  }
+
+  async createSystemSettings(insertSettings: InsertSystemSettings): Promise<SystemSettings> {
+    const [settings] = await db
+      .insert(systemSettings)
+      .values(insertSettings)
+      .returning();
+    return settings;
+  }
+
+  async updateSystemSettings(companyId: number, data: Partial<SystemSettings>): Promise<SystemSettings | undefined> {
+    const [settings] = await db
+      .update(systemSettings)
+      .set(data)
+      .where(eq(systemSettings.companyId, companyId))
+      .returning();
+    return settings || undefined;
+  }
+
+  // Activity Log operations
+  async getActivityLogs(companyId: number, limit: number = 100): Promise<ActivityLog[]> {
+    return await db
+      .select()
+      .from(activityLogs)
+      .where(eq(activityLogs.companyId, companyId))
+      .orderBy(desc(activityLogs.createdAt))
+      .limit(limit);
+  }
+
+  async createActivityLog(insertLog: InsertActivityLog): Promise<ActivityLog> {
+    const [log] = await db
+      .insert(activityLogs)
+      .values(insertLog)
+      .returning();
+    return log;
   }
 }
 
