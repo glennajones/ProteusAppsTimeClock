@@ -58,7 +58,7 @@ The Admin Portal provides secure web-based access for managing employees, viewin
 
 - **Company Settings**: Configure company-wide settings including pay period type (weekly, bi-weekly, semi-monthly, monthly), pay period anchor date, week start day (for weekly calculations), and authentication method (PIN or Face Recognition).
 
-- **Sites Management**: Full CRUD operations for managing sites (locations). Each site includes name, address, searchable timezone dropdown (curated list of common timezones), and manual geofencing configuration (none, radius-based, or polygon-based). Sites cannot be deleted if they have associated punch history or assigned employees. Geofencing supports radius-based (center coordinates + radius in meters) and polygon-based (array of lat/lng coordinates) validation.
+- **Sites Management**: Full CRUD operations for managing sites (locations). Each site includes name, address, searchable timezone dropdown (curated list of common timezones), active status toggle, and manual geofencing configuration (none, radius-based, or polygon-based). Sites cannot be deleted if they have associated punch history or assigned employees, but can be marked as inactive to prevent new punches while preserving historical data. Inactive sites are visually indicated with a red "Inactive" badge and are hidden from employee selection. Geofencing supports radius-based (center coordinates + radius in meters) and polygon-based (array of lat/lng coordinates) validation.
 
 - **System Settings**: Placeholder for future system-wide configuration options.
 
