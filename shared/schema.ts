@@ -27,6 +27,7 @@ export const sites = pgTable("sites", {
   geofenceCenter: varchar("geofence_center", { length: 255 }),
   geofenceRadiusM: numeric("geofence_radius_m"),
   geofencePolygon: varchar("geofence_polygon", { length: 1000 }),
+  active: boolean("active").default(true).notNull(),
 });
 
 // Employees table
