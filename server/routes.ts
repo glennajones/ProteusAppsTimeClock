@@ -55,6 +55,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Site not found" });
       }
 
+      // Check maintenance mode (but allow admin override after verification)
+      const settings = await storage.getSystemSettings(site.companyId);
+      
       // Get all active employees for this company
       const activeEmployees = await storage.getActiveEmployees(site.companyId);
 
@@ -70,6 +73,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (!matchedEmployee) {
         return res.status(401).json({ message: "Invalid PIN" });
+      }
+
+      // Check maintenance mode - block non-admin users
+      if (settings && settings.maintenanceMode) {
+        if (matchedEmployee.role !== "admin" && matchedEmployee.role !== "payroll_admin") {
+          return res.status(503).json({ 
+            message: settings.maintenanceModeMessage || "System is currently under maintenance. Please try again later.",
+            maintenanceMode: true
+          });
+        }
       }
 
       // If employee is admin, also create admin session for seamless admin panel access
@@ -104,6 +117,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Site not found" });
       }
 
+      // Check maintenance mode (but allow admin override after verification)
+      const settings = await storage.getSystemSettings(site.companyId);
+
       // Get all active employees for this company
       const activeEmployees = await storage.getActiveEmployees(site.companyId);
 
@@ -126,6 +142,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       if (!matchedEmployee) {
         return res.status(401).json({ message: "Face not recognized. Please try again or contact admin." });
+      }
+
+      // Check maintenance mode - block non-admin users
+      if (settings && settings.maintenanceMode) {
+        if (matchedEmployee.role !== "admin" && matchedEmployee.role !== "payroll_admin") {
+          return res.status(503).json({ 
+            message: settings.maintenanceModeMessage || "System is currently under maintenance. Please try again later.",
+            maintenanceMode: true
+          });
+        }
       }
 
       // If employee is admin, also create admin session for seamless admin panel access

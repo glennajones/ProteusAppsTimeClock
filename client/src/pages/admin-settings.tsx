@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle } from "lucide-react";
+import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle, FileText } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -223,8 +223,23 @@ function SystemSettingsTab() {
     refetchInterval: 30000, // Refresh every 30 seconds
   });
 
+  // Fetch activity logs
+  const { data: logsData } = useQuery<{ 
+    logs: Array<{
+      id: number;
+      action: string;
+      employeeName: string;
+      details: string | null;
+      createdAt: string;
+      entityType: string | null;
+    }>
+  }>({
+    queryKey: ["/api/admin/activity-logs"],
+  });
+
   const settings = settingsData?.settings;
   const health = healthData?.health;
+  const logs = logsData?.logs || [];
 
   // Form setup
   const form = useForm<SystemSettingsForm>({
@@ -495,6 +510,56 @@ function SystemSettingsTab() {
               </Button>
             </form>
           </Form>
+        </CardContent>
+      </Card>
+
+      {/* Activity Logs */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <FileText className="h-5 w-5" />
+            Recent Activity
+          </CardTitle>
+          <CardDescription>Audit trail of admin configuration changes (last 50)</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {logs.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              No activity logs yet
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {logs.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex items-start justify-between p-3 rounded-lg border hover-elevate"
+                  data-testid={`activity-log-${log.id}`}
+                >
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" data-testid={`badge-action-${log.id}`}>
+                        {log.action}
+                      </Badge>
+                      {log.entityType && (
+                        <span className="text-xs text-muted-foreground">
+                          {log.entityType}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm" data-testid={`text-employee-${log.id}`}>
+                      <span className="font-medium">{log.employeeName}</span>
+                      {log.details && (
+                        <span className="text-muted-foreground"> • {log.details}</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="text-xs text-muted-foreground whitespace-nowrap ml-4" data-testid={`text-date-${log.id}`}>
+                    {new Date(log.createdAt).toLocaleString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
