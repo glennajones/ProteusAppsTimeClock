@@ -7,6 +7,7 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Plus, Edit2, Trash2, MapPin, Loader2, Globe } from "lucide-react";
@@ -35,6 +36,7 @@ const siteFormSchema = z.object({
   geofenceCenter: z.string().optional(),
   geofenceRadiusM: z.string().optional(),
   geofencePolygon: z.string().optional(),
+  active: z.boolean().default(true),
 });
 
 type SiteFormValues = z.infer<typeof siteFormSchema>;
@@ -193,6 +195,9 @@ export function SitesManagement() {
                           {site.geofenceType === "radius" ? "Radius Geofence" : "Polygon Geofence"}
                         </Badge>
                       )}
+                      {!site.active && (
+                        <Badge variant="destructive">Inactive</Badge>
+                      )}
                     </div>
                     {site.address && (
                       <p className="text-sm text-muted-foreground">{site.address}</p>
@@ -289,6 +294,7 @@ function SiteFormDialog({ open, onOpenChange, onSubmit, isSubmitting, title, des
       geofenceCenter: defaultValues.geofenceCenter || "",
       geofenceRadiusM: defaultValues.geofenceRadiusM || "",
       geofencePolygon: defaultValues.geofencePolygon || "",
+      active: defaultValues.active !== undefined ? defaultValues.active : true,
     } : {
       name: "",
       tz: "",
@@ -297,6 +303,7 @@ function SiteFormDialog({ open, onOpenChange, onSubmit, isSubmitting, title, des
       geofenceCenter: "",
       geofenceRadiusM: "",
       geofencePolygon: "",
+      active: true,
     },
   });
 
@@ -364,6 +371,29 @@ function SiteFormDialog({ open, onOpenChange, onSubmit, isSubmitting, title, des
                     <Input placeholder="123 Main St, City, State" {...field} data-testid="input-site-address" />
                   </FormControl>
                   <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Active Status */}
+            <FormField
+              control={form.control}
+              name="active"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                  <div className="space-y-0.5">
+                    <FormLabel className="text-base">Active Status</FormLabel>
+                    <FormDescription>
+                      Inactive sites are hidden from employee selection and cannot be used for new punches
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      data-testid="switch-site-active"
+                    />
+                  </FormControl>
                 </FormItem>
               )}
             />
