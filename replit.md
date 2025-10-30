@@ -1,8 +1,8 @@
-# TimeClock Kit - Tier 5 (Reports & Analytics)
+# TimeClock Kit - Tier 6 (Operational Monitoring)
 
 ## Overview
 
-TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 5, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), Employee Self-Service Portal (Tier 4), and Reports & Analytics (Tier 5). Future plans include shift rules and advanced export features.
+TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 6, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), Employee Self-Service Portal (Tier 4), Reports & Analytics (Tier 5), and Operational Monitoring (Tier 6). Future plans include shift rules and advanced export features.
 
 ## User Preferences
 
@@ -60,7 +60,11 @@ The Admin Portal provides secure web-based access for managing employees, viewin
 
 - **Sites Management**: Full CRUD operations for managing sites (locations). Each site includes name, address, searchable timezone dropdown (curated list of common timezones), active status toggle, and manual geofencing configuration (none, radius-based, or polygon-based). Sites cannot be deleted if they have associated punch history or assigned employees, but can be marked as inactive to prevent new punches while preserving historical data. Inactive sites are visually indicated with a red "Inactive" badge and are hidden from employee selection. Geofencing supports radius-based (center coordinates + radius in meters) and polygon-based (array of lat/lng coordinates) validation.
 
-- **System Settings**: Placeholder for future system-wide configuration options.
+- **System Settings**: Comprehensive operational monitoring and control panel featuring:
+  - **System Health Dashboard**: Real-time display of system status (operational/degraded), version number, database connectivity with status badge, uptime counter, and activity metrics (total employees, punches in last 24 hours). Auto-refreshes every 30 seconds.
+  - **Maintenance Mode**: Toggle to enable/disable kiosk access with custom maintenance message. When enabled, non-admin employees are blocked from using the kiosk (verify-pin, verify-face, punch endpoints return 503), while admin/payroll_admin users can override and continue accessing the system.
+  - **Alert Configuration**: Enable/disable automated alerts for punch failures and geofence violations with email notification settings.
+  - **Activity Logs**: Audit trail displaying the last 50 admin configuration changes with action type badges, employee attribution, entity types, details, and timestamps. Automatically logs all changes to system settings, company settings, sites, and employees.
 
 ### Employee Self-Service Portal (Tier 4)
 
