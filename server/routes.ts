@@ -769,6 +769,162 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ==================== SYSTEM SETTINGS & MONITORING ROUTES ====================
+  
+  // GET /api/admin/system-settings - Get system settings
+  app.get("/api/admin/system-settings", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      
+      let settings = await storage.getSystemSettings(companyId);
+      
+      // Create default settings if they don't exist
+      if (!settings) {
+        settings = await storage.createSystemSettings({
+          companyId,
+          maintenanceMode: false,
+          maintenanceModeMessage: "System is currently under maintenance. Please try again later.",
+          alertPunchFailures: false,
+          alertGeofenceViolations: false,
+          alertEmail: null,
+        });
+      }
+      
+      res.json({ settings });
+    } catch (error: any) {
+      console.error("Get system settings error:", error);
+      res.status(500).json({ message: error.message || "Failed to get system settings" });
+    }
+  });
+  
+  // PUT /api/admin/system-settings - Update system settings
+  app.put("/api/admin/system-settings", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      const { maintenanceMode, maintenanceModeMessage, alertPunchFailures, alertGeofenceViolations, alertEmail } = req.body;
+      
+      const updateData: Partial<any> = {};
+      if (maintenanceMode !== undefined) updateData.maintenanceMode = maintenanceMode;
+      if (maintenanceModeMessage !== undefined) updateData.maintenanceModeMessage = maintenanceModeMessage;
+      if (alertPunchFailures !== undefined) updateData.alertPunchFailures = alertPunchFailures;
+      if (alertGeofenceViolations !== undefined) updateData.alertGeofenceViolations = alertGeofenceViolations;
+      if (alertEmail !== undefined) updateData.alertEmail = alertEmail || null;
+      
+      // Ensure settings exist
+      let settings = await storage.getSystemSettings(companyId);
+      if (!settings) {
+        // Create with default values first
+        settings = await storage.createSystemSettings({
+          companyId,
+          maintenanceMode: false,
+          maintenanceModeMessage: "System is currently under maintenance. Please try again later.",
+          alertPunchFailures: false,
+          alertGeofenceViolations: false,
+          alertEmail: null,
+        });
+      }
+      
+      // Update settings
+      settings = await storage.updateSystemSettings(companyId, updateData);
+      
+      // Log activity
+      if (req.session.adminId) {
+        await storage.createActivityLog({
+          companyId,
+          employeeId: req.session.adminId,
+          action: "UPDATE_SYSTEM_SETTINGS",
+          entityType: "system_settings",
+          entityId: settings!.id,
+          details: `Updated: ${Object.keys(updateData).join(", ")}`,
+        });
+      }
+      
+      res.json({ settings });
+    } catch (error: any) {
+      console.error("Update system settings error:", error);
+      res.status(400).json({ message: error.message || "Failed to update system settings" });
+    }
+  });
+  
+  // GET /api/admin/system-health - Get system health metrics
+  app.get("/api/admin/system-health", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      
+      // Calculate database status by checking company record
+      const company = await storage.getCompany(companyId);
+      const dbConnected = !!company;
+      
+      // Get total employees and punches count for health metrics
+      const employees = await storage.getEmployeesByCompany(companyId);
+      const totalEmployees = employees.length;
+      
+      // Get recent punches (last 24 hours) to check system activity
+      const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const now = new Date();
+      const recentPunches = await storage.getPunchesByDateRange(companyId, oneDayAgo, now);
+      
+      // Calculate uptime (process uptime in seconds)
+      const uptimeSeconds = process.uptime();
+      const uptimeDays = Math.floor(uptimeSeconds / 86400);
+      const uptimeHours = Math.floor((uptimeSeconds % 86400) / 3600);
+      const uptimeMinutes = Math.floor((uptimeSeconds % 3600) / 60);
+      
+      res.json({
+        health: {
+          status: dbConnected ? "healthy" : "degraded",
+          version: "1.0.0", // TODO: Pull from package.json if needed
+          database: {
+            connected: dbConnected,
+            status: dbConnected ? "connected" : "disconnected",
+          },
+          uptime: {
+            seconds: Math.round(uptimeSeconds),
+            display: `${uptimeDays}d ${uptimeHours}h ${uptimeMinutes}m`,
+          },
+          activity: {
+            totalEmployees,
+            punchesLast24h: recentPunches.length,
+          },
+        }
+      });
+    } catch (error: any) {
+      console.error("Get system health error:", error);
+      res.status(500).json({ message: error.message || "Failed to get system health" });
+    }
+  });
+  
+  // GET /api/admin/activity-logs - Get activity logs
+  app.get("/api/admin/activity-logs", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      const limitParam = req.query.limit;
+      const limit = limitParam && typeof limitParam === "string" ? parseInt(limitParam, 10) : 50;
+      
+      const logs = await storage.getActivityLogs(companyId, limit);
+      
+      // Enrich logs with employee names
+      const enrichedLogs = await Promise.all(logs.map(async log => {
+        if (log.employeeId) {
+          const employee = await storage.getEmployee(log.employeeId);
+          return {
+            ...log,
+            employeeName: employee?.displayName || "Unknown",
+          };
+        }
+        return {
+          ...log,
+          employeeName: "System",
+        };
+      }));
+      
+      res.json({ logs: enrichedLogs });
+    } catch (error: any) {
+      console.error("Get activity logs error:", error);
+      res.status(500).json({ message: error.message || "Failed to get activity logs" });
+    }
+  });
+
   // ==================== EMPLOYEE PORTAL ROUTES ====================
   
   // POST /api/employee/login - Employee login with PIN
