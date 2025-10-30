@@ -559,17 +559,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.put("/api/admin/sites/:id", requireAdmin, async (req, res) => {
     try {
       const siteId = parseInt(req.params.id);
-      const { name, tz, address, geofenceType, geofenceCenter, geofenceRadiusM, geofencePolygon } = req.body;
+      const { name, tz, address, geofenceType, geofenceCenter, geofenceRadiusM, geofencePolygon, active } = req.body;
       
       const updateData: Partial<any> = {};
       
       if (name !== undefined) updateData.name = name;
       if (tz !== undefined) updateData.tz = tz;
-      if (address !== undefined) updateData.address = address;
+      if (address !== undefined) updateData.address = address || null;
       if (geofenceType !== undefined) updateData.geofenceType = geofenceType;
-      if (geofenceCenter !== undefined) updateData.geofenceCenter = geofenceCenter;
-      if (geofenceRadiusM !== undefined) updateData.geofenceRadiusM = geofenceRadiusM;
-      if (geofencePolygon !== undefined) updateData.geofencePolygon = geofencePolygon;
+      if (geofenceCenter !== undefined) updateData.geofenceCenter = geofenceCenter || null;
+      if (geofenceRadiusM !== undefined) updateData.geofenceRadiusM = geofenceRadiusM || null;
+      if (geofencePolygon !== undefined) updateData.geofencePolygon = geofencePolygon || null;
+      if (active !== undefined) updateData.active = active;
       
       const site = await storage.updateSite(siteId, updateData);
       
