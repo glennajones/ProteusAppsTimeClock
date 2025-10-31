@@ -80,6 +80,47 @@ export default function EmployeeDashboardPage() {
     return job.code ? `${job.name} (${job.code})` : job.name;
   };
 
+  // Job switching mutation (Option B: job_switching mode)
+  const switchJobMutation = useMutation({
+    mutationFn: async (newJobId: number | null) => {
+      const payload: any = {
+        type: "OUT",
+        jobId: null,
+      };
+      
+      // First punch OUT from current job
+      await apiRequest("POST", "/api/employee/punch", payload);
+      
+      // Then punch IN to new job
+      const inPayload: any = {
+        type: "IN",
+        jobId: newJobId,
+      };
+      const response = await apiRequest("POST", "/api/employee/punch", inPayload);
+      return await response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/employee/dashboard"] });
+      toast({
+        title: "Job Switched",
+        description: "Successfully switched to the new job.",
+      });
+      setSelectedJobId(null); // Reset selection
+    },
+    onError: (error: any) => {
+      if (error.message?.includes("Not authenticated") || error.message?.includes("401")) {
+        window.location.href = "/employee/login";
+        return;
+      }
+      
+      toast({
+        title: "Error",
+        description: error.message || "Failed to switch job",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
@@ -191,8 +232,8 @@ export default function EmployeeDashboardPage() {
               </div>
             </div>
 
-            {/* Job Selection (Option A: select_at_punch) */}
-            {company?.jobTrackingMode === "select_at_punch" && jobs.length > 0 && (
+            {/* Job Selection (Option A: select_at_punch) - Only when NOT clocked in */}
+            {company?.jobTrackingMode === "select_at_punch" && !currentlyIn && jobs.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <Briefcase className="h-4 w-4 text-muted-foreground" />
@@ -245,6 +286,51 @@ export default function EmployeeDashboardPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Job Switching (Option B: job_switching) - Only when clocked in */}
+        {company?.jobTrackingMode === "job_switching" && currentlyIn && jobs.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Briefcase className="h-5 w-5" />
+                Switch Job
+              </CardTitle>
+              <CardDescription>
+                Change to a different job without clocking out
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Select 
+                value={selectedJobId?.toString() || "none"} 
+                onValueChange={(value) => setSelectedJobId(value === "none" ? null : Number(value))}
+              >
+                <SelectTrigger data-testid="select-switch-job">
+                  <SelectValue placeholder="Choose a new job" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No Job</SelectItem>
+                  {jobs.map((job) => (
+                    <SelectItem key={job.id} value={job.id.toString()}>
+                      {job.name} {job.code && `(${job.code})`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedJobId !== null && (
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={() => switchJobMutation.mutate(selectedJobId)}
+                  disabled={switchJobMutation.isPending}
+                  data-testid="button-switch-job"
+                >
+                  <Briefcase className="mr-2 h-4 w-4" />
+                  {switchJobMutation.isPending ? "Switching..." : "Switch to This Job"}
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* Hours Summary */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
