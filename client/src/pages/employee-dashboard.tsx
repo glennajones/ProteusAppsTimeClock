@@ -45,9 +45,17 @@ export default function EmployeeDashboardPage() {
     retry: false, // Don't retry on 401
   });
 
-  // Fetch jobs for display
+  // Fetch jobs for display (public kiosk endpoint with employee's siteId)
   const { data: jobs = [] } = useQuery<Job[]>({
-    queryKey: ["/api/admin/jobs"],
+    queryKey: ["/api/kiosk/jobs", employeeData?.employee?.siteId],
+    queryFn: async () => {
+      const siteId = employeeData?.employee?.siteId;
+      if (!siteId) return [];
+      const response = await fetch(`/api/kiosk/jobs?siteId=${siteId}`);
+      if (!response.ok) return [];
+      return response.json();
+    },
+    enabled: !!employeeData?.employee?.siteId,
   });
 
   // Redirect to login if not authenticated

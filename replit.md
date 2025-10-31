@@ -1,8 +1,8 @@
-# TimeClock Kit - Tier 6 (Operational Monitoring)
+# TimeClock Kit - Job Tracking System
 
 ## Overview
 
-TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 6, which includes the Entry Tier MVP, geofencing (Tier 2), Admin Portal (Tier 3), Employee Self-Service Portal (Tier 4), Reports & Analytics (Tier 5), and Operational Monitoring (Tier 6). Future plans include shift rules and advanced export features.
+TimeClock Kit is a portable, production-ready time clock system designed for workforce management. It provides a kiosk interface for employees to clock in/out using PIN or facial recognition authentication, with full data persistence and punch tracking, including geofencing validation and flexible job tracking. Built as a standalone kit, it aims to integrate into existing PostgreSQL/Drizzle applications, serving businesses needing basic time tracking with advanced features. The project has completed Tier 6 (Operational Monitoring) and now includes a comprehensive job/shift tracking system with three configurable modes. Future plans include advanced shift rules and export features.
 
 ## User Preferences
 
@@ -54,11 +54,13 @@ The Admin Portal provides secure web-based access for managing employees, viewin
 
 **Punch History**: View all employee punches with filters for date range and employee selection.
 
-**Admin Settings**: Comprehensive settings interface with three tabs:
+**Admin Settings**: Comprehensive settings interface with four tabs:
 
-- **Company Settings**: Configure company-wide settings including pay period type (weekly, bi-weekly, semi-monthly, monthly), pay period anchor date, week start day (for weekly calculations), and authentication method (PIN or Face Recognition).
+- **Company Settings**: Configure company-wide settings including pay period type (weekly, bi-weekly, semi-monthly, monthly), pay period anchor date, week start day (for weekly calculations), authentication method (PIN or Face Recognition), and **job tracking mode** (none, select_at_punch, or job_switching).
 
 - **Sites Management**: Full CRUD operations for managing sites (locations). Each site includes name, address, searchable timezone dropdown (curated list of common timezones), active status toggle, and manual geofencing configuration (none, radius-based, or polygon-based). Sites cannot be deleted if they have associated punch history or assigned employees, but can be marked as inactive to prevent new punches while preserving historical data. Inactive sites are visually indicated with a red "Inactive" badge and are hidden from employee selection. Geofencing supports radius-based (center coordinates + radius in meters) and polygon-based (array of lat/lng coordinates) validation.
+
+- **Jobs Management**: Full CRUD operations for managing jobs/positions. Create, edit, and delete jobs with name and optional code. Toggle active/inactive status. Jobs are used for tracking time spent on different tasks or positions when job tracking is enabled.
 
 - **System Settings**: Comprehensive operational monitoring and control panel featuring:
   - **System Health Dashboard**: Real-time display of system status (operational/degraded), version number, database connectivity with status badge, uptime counter, and activity metrics (total employees, punches in last 24 hours). Auto-refreshes every 30 seconds.
@@ -109,6 +111,25 @@ The Reports & Analytics feature provides comprehensive workforce insights and pa
 - Format optimized for import into payroll systems
 
 **Data Integrity**: All calculations use the shared `calculateHoursFromPunches()` business logic with proper timezone handling and range-based capping for accuracy. Reports respect company hierarchy and filter data through employee/site relationships (punches table has no direct companyId column).
+
+### Job/Shift Tracking System
+
+The system provides flexible job tracking with three configurable modes, allowing businesses to track time spent on different tasks, positions, or projects. Admins configure the mode in Company Settings, and the kiosk/employee portals adapt accordingly.
+
+**Job Tracking Modes**:
+
+- **None**: No job tracking. Employees simply clock in/out without job selection.
+- **Select at Punch (Option A)**: Employees choose a job when clocking in or out. The kiosk displays a job selector before the clock in/out buttons. This mode is ideal for employees who work on one job per shift.
+- **Job Switching (Option B)**: Employees can switch between jobs without clocking out. The kiosk displays a job switcher for clocked-in employees, allowing them to change jobs seamlessly. This creates automatic OUT/IN punch pairs with the old and new job IDs. Ideal for employees who work on multiple jobs during a single shift.
+
+**Implementation Details**:
+
+- **Database**: Jobs table (id, company_id, name, code, active) stores job definitions. Punches table includes optional `job_id` foreign key. Company table includes `jobTrackingMode` enum field.
+- **Jobs Management**: Admin interface for creating/editing jobs with name and optional code. Active/inactive toggle for controlling visibility in kiosk.
+- **Kiosk Integration**: After employee verification, the kiosk fetches active jobs for the employee's company and displays appropriate UI based on the configured mode. Job selection is validated before allowing punches in Option A mode.
+- **Job Switching**: Option B mode creates a seamless job switch by recording an OUT punch for the current job and an IN punch for the new job at the same rounded timestamp.
+- **Punch History**: All punch displays (admin punch history, employee dashboard) show job information when available, with job name/code displayed alongside punch type and timestamp.
+- **Security**: Job data is scoped by company. The `/api/kiosk/jobs` endpoint requires a siteId and only returns active jobs for that site's company. Jobs are fetched only after employee verification using the authenticated employee's siteId.
 
 ## External Dependencies
 

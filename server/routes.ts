@@ -264,6 +264,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/kiosk/jobs - Get active jobs for a specific site (public endpoint for kiosk/employee portal)
+  app.get("/api/kiosk/jobs", async (req, res) => {
+    try {
+      const siteId = parseInt(req.query.siteId as string);
+      
+      if (!siteId || isNaN(siteId)) {
+        return res.status(400).json({ message: "siteId query parameter is required" });
+      }
+      
+      // Get site to determine companyId
+      const site = await storage.getSite(siteId);
+      if (!site) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+      
+      // Get all jobs for this company only
+      const allJobs = await storage.getAllJobs();
+      const companyJobs = allJobs.filter((job: any) => job.companyId === site.companyId && job.active);
+      
+      // Return as array (not wrapped in object) for kiosk compatibility
+      res.json(companyJobs);
+    } catch (error: any) {
+      console.error("Get kiosk jobs error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch jobs" });
+    }
+  });
+
   // POST /api/kiosk/switch-job - Switch job while clocked in (Option B: job_switching mode)
   app.post("/api/kiosk/switch-job", async (req, res) => {
     try {

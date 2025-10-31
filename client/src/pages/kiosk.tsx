@@ -42,14 +42,17 @@ export default function KioskPage() {
     queryKey: ["/api/admin/company/settings"],
   });
 
-  // Fetch active jobs if job tracking is enabled
-  const { data: jobs = [] } = useQuery<Job[]>({
-    queryKey: ["/api/admin/jobs"],
-    enabled: company?.jobTrackingMode !== "none",
+  // Fetch active jobs ONLY after employee verification (uses verified employee's siteId)
+  const { data: activeJobs = [] } = useQuery<Job[]>({
+    queryKey: ["/api/kiosk/jobs", verifiedEmployee?.siteId],
+    queryFn: async () => {
+      if (!verifiedEmployee) return [];
+      const response = await fetch(`/api/kiosk/jobs?siteId=${verifiedEmployee.siteId}`);
+      if (!response.ok) throw new Error("Failed to fetch jobs");
+      return response.json();
+    },
+    enabled: !!verifiedEmployee && company?.jobTrackingMode !== "none",
   });
-
-  // Filter only active jobs
-  const activeJobs = jobs.filter(job => job.active);
 
   // Fetch employee status after verification
   const { data: employeeStatus } = useQuery<{ currentlyIn: boolean; lastPunch: Punch | null }>({
