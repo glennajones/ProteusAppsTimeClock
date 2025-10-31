@@ -2,10 +2,10 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
-import type { Employee, Punch } from "@shared/schema";
+import type { Employee, Punch, Job } from "@shared/schema";
 import { useEffect } from "react";
 
 type DashboardData = {
@@ -45,12 +45,25 @@ export default function EmployeeDashboardPage() {
     retry: false, // Don't retry on 401
   });
 
+  // Fetch jobs for display
+  const { data: jobs = [] } = useQuery<Job[]>({
+    queryKey: ["/api/admin/jobs"],
+  });
+
   // Redirect to login if not authenticated
   useEffect(() => {
     if (employeeError || dashboardError) {
       window.location.href = "/employee/login";
     }
   }, [employeeError, dashboardError]);
+
+  // Helper to get job name
+  const getJobName = (jobId: number | null) => {
+    if (!jobId) return null;
+    const job = jobs.find((j) => j.id === jobId);
+    if (!job) return `Job #${jobId}`;
+    return job.code ? `${job.name} (${job.code})` : job.name;
+  };
 
   // Punch mutation
   const punchMutation = useMutation({
@@ -313,6 +326,12 @@ export default function EmployeeDashboardPage() {
                             <span className="text-sm font-semibold">
                               {formatPunchTime(new Date(punch.at))}
                             </span>
+                            {punch.jobId && getJobName(punch.jobId) && (
+                              <span className="flex items-center gap-1 text-xs opacity-75">
+                                <Briefcase className="h-3 w-3" />
+                                {getJobName(punch.jobId)}
+                              </span>
+                            )}
                           </div>
                         ))}
                       </div>

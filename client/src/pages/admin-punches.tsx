@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { ArrowDown, ArrowUp, Clock } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Briefcase } from "lucide-react";
 import { format } from "date-fns";
 
 interface Punch {
@@ -31,6 +31,7 @@ interface Punch {
   lat: string | null;
   lng: string | null;
   deviceId: string | null;
+  jobId: number | null;
 }
 
 interface Employee {
@@ -39,17 +40,32 @@ interface Employee {
   email: string;
 }
 
+interface Job {
+  id: number;
+  name: string;
+  code: string | null;
+  active: boolean;
+}
+
 export default function AdminPunches() {
   const { admin } = useAdminAuth();
   const [filterEmployeeId, setFilterEmployeeId] = useState<string>("all");
 
   // Fetch employees for filter
-  const { data: employeesData } = useQuery({
+  const { data: employeesData } = useQuery<{ employees: Employee[] }>({
     queryKey: ["/api/admin/employees"],
     enabled: !!admin,
   });
 
   const employees = employeesData?.employees || [];
+
+  // Fetch jobs for display
+  const { data: jobsData } = useQuery<Job[]>({
+    queryKey: ["/api/admin/jobs"],
+    enabled: !!admin,
+  });
+
+  const jobs = jobsData || [];
 
   // Fetch punches with filter
   const { data: punchesData, isLoading } = useQuery({
@@ -79,6 +95,13 @@ export default function AdminPunches() {
   const getEmployeeName = (employeeId: number) => {
     const employee = employees.find((e: Employee) => e.id === employeeId);
     return employee?.displayName || `Employee #${employeeId}`;
+  };
+
+  const getJobName = (jobId: number | null) => {
+    if (!jobId) return null;
+    const job = jobs.find((j: Job) => j.id === jobId);
+    if (!job) return `Job #${jobId}`;
+    return job.code ? `${job.name} (${job.code})` : job.name;
   };
 
   return (
@@ -143,6 +166,7 @@ export default function AdminPunches() {
                   <TableRow>
                     <TableHead>Employee</TableHead>
                     <TableHead>Type</TableHead>
+                    <TableHead>Job</TableHead>
                     <TableHead>Date & Time</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Device</TableHead>
@@ -165,6 +189,16 @@ export default function AdminPunches() {
                             <ArrowUp className="h-3 w-3 mr-1" />
                             Clock Out
                           </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell data-testid={`text-job-${punch.id}`}>
+                        {getJobName(punch.jobId) ? (
+                          <div className="flex items-center gap-2 text-sm">
+                            <Briefcase className="h-3 w-3 text-muted-foreground" />
+                            <span>{getJobName(punch.jobId)}</span>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell data-testid={`text-time-${punch.id}`}>
