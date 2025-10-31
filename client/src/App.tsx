@@ -17,7 +17,7 @@ import NotFound from "@/pages/not-found";
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={KioskPage} />
+      <Route path="/" component={EmployeeLogin} />
       <Route path="/kiosk" component={KioskPage} />
       <Route path="/employee/login" component={EmployeeLogin} />
       <Route path="/employee/dashboard" component={EmployeeDashboard} />
