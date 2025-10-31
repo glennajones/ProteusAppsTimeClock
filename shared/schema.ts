@@ -14,6 +14,7 @@ export const companies = pgTable("companies", {
   payPeriodType: varchar("pay_period_type", { length: 16 }).$type<"weekly" | "bi-weekly" | "semi-monthly" | "monthly">().notNull().default("bi-weekly"),
   payPeriodStartDate: timestamp("pay_period_start_date", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
   weekStartDay: integer("week_start_day").notNull().default(0), // 0 = Sunday, 1 = Monday, etc.
+  jobTrackingMode: varchar("job_tracking_mode", { length: 32 }).$type<"none" | "select_at_punch" | "job_switching">().notNull().default("none"),
 });
 
 // Sites table
@@ -27,6 +28,15 @@ export const sites = pgTable("sites", {
   geofenceCenter: varchar("geofence_center", { length: 255 }),
   geofenceRadiusM: numeric("geofence_radius_m"),
   geofencePolygon: varchar("geofence_polygon", { length: 1000 }),
+  active: boolean("active").default(true).notNull(),
+});
+
+// Jobs table (for job/activity tracking)
+export const jobs = pgTable("jobs", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  name: varchar("name", { length: 128 }).notNull(),
+  code: varchar("code", { length: 16 }),
   active: boolean("active").default(true).notNull(),
 });
 
@@ -48,6 +58,7 @@ export const punches = pgTable("punches", {
   id: serial("id").primaryKey(),
   employeeId: integer("employee_id").notNull().references(() => employees.id),
   siteId: integer("site_id").notNull().references(() => sites.id),
+  jobId: integer("job_id").references(() => jobs.id),
   type: varchar("type", { length: 16 }).$type<"IN" | "OUT">().notNull(),
   at: timestamp("at", { withTimezone: true }).notNull(),
   lat: numeric("lat"),
@@ -81,6 +92,7 @@ export const activityLogs = pgTable("activity_logs", {
 // Relations
 export const companiesRelations = relations(companies, ({ many, one }) => ({
   sites: many(sites),
+  jobs: many(jobs),
   employees: many(employees),
   systemSettings: one(systemSettings),
   activityLogs: many(activityLogs),
@@ -92,6 +104,14 @@ export const sitesRelations = relations(sites, ({ one, many }) => ({
     references: [companies.id],
   }),
   employees: many(employees),
+  punches: many(punches),
+}));
+
+export const jobsRelations = relations(jobs, ({ one, many }) => ({
+  company: one(companies, {
+    fields: [jobs.companyId],
+    references: [companies.id],
+  }),
   punches: many(punches),
 }));
 
@@ -115,6 +135,10 @@ export const punchesRelations = relations(punches, ({ one }) => ({
   site: one(sites, {
     fields: [punches.siteId],
     references: [sites.id],
+  }),
+  job: one(jobs, {
+    fields: [punches.jobId],
+    references: [jobs.id],
   }),
 }));
 
@@ -145,6 +169,10 @@ export const insertSiteSchema = createInsertSchema(sites).omit({
   id: true,
 });
 
+export const insertJobSchema = createInsertSchema(jobs).omit({
+  id: true,
+});
+
 export const insertEmployeeSchema = createInsertSchema(employees).omit({
   id: true,
 });
@@ -168,6 +196,9 @@ export type InsertCompany = z.infer<typeof insertCompanySchema>;
 
 export type Site = typeof sites.$inferSelect;
 export type InsertSite = z.infer<typeof insertSiteSchema>;
+
+export type Job = typeof jobs.$inferSelect;
+export type InsertJob = z.infer<typeof insertJobSchema>;
 
 export type Employee = typeof employees.$inferSelect;
 export type InsertEmployee = z.infer<typeof insertEmployeeSchema>;
