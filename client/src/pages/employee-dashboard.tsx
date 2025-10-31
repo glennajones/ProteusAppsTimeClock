@@ -11,6 +11,7 @@ import type { Employee, Punch, Job, Company } from "@shared/schema";
 
 type DashboardData = {
   currentlyIn: boolean;
+  jobTrackingMode: "none" | "select_at_punch" | "job_switching";
   hours: {
     daily: number;
     weekly: number;
@@ -40,12 +41,7 @@ export default function EmployeeDashboardPage() {
     retry: false, // Don't retry on 401
   });
 
-  // Fetch company settings to know job tracking mode
-  const { data: company } = useQuery<Company>({
-    queryKey: ["/api/admin/company/settings"],
-  });
-
-  // Fetch dashboard data
+  // Fetch dashboard data (includes job tracking mode)
   const { data: dashboard, isLoading: isLoadingDashboard, error: dashboardError } = useQuery<DashboardData>({
     queryKey: ["/api/employee/dashboard"],
     refetchInterval: 60000, // Refresh every minute to update hours
@@ -62,7 +58,7 @@ export default function EmployeeDashboardPage() {
       if (!response.ok) return [];
       return response.json();
     },
-    enabled: !!employeeData?.employee?.siteId && company?.jobTrackingMode !== "none",
+    enabled: !!employeeData?.employee?.siteId && dashboard?.jobTrackingMode !== "none",
   });
 
   // Redirect to login if not authenticated
@@ -125,7 +121,7 @@ export default function EmployeeDashboardPage() {
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
       // Check if job selection is required (Option A: select_at_punch mode)
-      if (company?.jobTrackingMode === "select_at_punch" && !selectedJobId) {
+      if (dashboard?.jobTrackingMode === "select_at_punch" && !selectedJobId) {
         throw new Error("Please select a job before clocking in/out.");
       }
       
@@ -233,7 +229,7 @@ export default function EmployeeDashboardPage() {
             </div>
 
             {/* Job Selection (Option A: select_at_punch) - Only when NOT clocked in */}
-            {company?.jobTrackingMode === "select_at_punch" && !currentlyIn && jobs.length > 0 && (
+            {dashboard?.jobTrackingMode === "select_at_punch" && !currentlyIn && jobs.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <Briefcase className="h-4 w-4 text-muted-foreground" />
@@ -265,7 +261,7 @@ export default function EmployeeDashboardPage() {
                 variant={currentlyIn ? "secondary" : "default"}
                 className="h-16 text-lg"
                 onClick={() => punchMutation.mutate("IN")}
-                disabled={currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
+                disabled={currentlyIn || punchMutation.isPending || (dashboard?.jobTrackingMode !== "none" && jobsLoading)}
                 data-testid="button-clock-in"
               >
                 <Clock className="mr-2 h-5 w-5" />
@@ -277,7 +273,7 @@ export default function EmployeeDashboardPage() {
                 variant={!currentlyIn ? "secondary" : "destructive"}
                 className="h-16 text-lg"
                 onClick={() => punchMutation.mutate("OUT")}
-                disabled={!currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
+                disabled={!currentlyIn || punchMutation.isPending || (dashboard?.jobTrackingMode !== "none" && jobsLoading)}
                 data-testid="button-clock-out"
               >
                 <Clock className="mr-2 h-5 w-5" />
@@ -288,7 +284,7 @@ export default function EmployeeDashboardPage() {
         </Card>
 
         {/* Job Switching (Option B: job_switching) - Only when clocked in */}
-        {company?.jobTrackingMode === "job_switching" && currentlyIn && jobs.length > 0 && (
+        {dashboard?.jobTrackingMode === "job_switching" && currentlyIn && jobs.length > 0 && (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

@@ -1319,6 +1319,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.json({
         currentlyIn,
+        jobTrackingMode: company.jobTrackingMode,
         hours: {
           daily: dailyHours,
           weekly: weeklyHours,
