@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle, FileText } from "lucide-react";
+import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle, FileText, Briefcase } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,6 +14,7 @@ import { z } from "zod";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { SitesManagement } from "@/components/sites-management";
+import { JobsManagement } from "@/components/jobs-management";
 import type { Company, SystemSettings } from "@shared/schema";
 
 // Company settings form schema
@@ -21,6 +22,7 @@ const companySettingsSchema = z.object({
   payPeriodType: z.enum(["weekly", "bi-weekly", "semi-monthly", "monthly"]),
   payPeriodStartDate: z.string(),
   weekStartDay: z.coerce.number().int().min(0).max(6),
+  jobTrackingMode: z.enum(["none", "select_at_punch", "job_switching"]),
 });
 
 type CompanySettingsForm = z.infer<typeof companySettingsSchema>;
@@ -40,6 +42,7 @@ function CompanySettingsTab() {
       payPeriodType: company.payPeriodType,
       payPeriodStartDate: company.payPeriodStartDate ? new Date(company.payPeriodStartDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       weekStartDay: company.weekStartDay,
+      jobTrackingMode: company.jobTrackingMode,
     } : undefined,
   });
 
@@ -168,6 +171,35 @@ function CompanySettingsTab() {
                   </Select>
                   <FormDescription>
                     First day of the work week for weekly calculations
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Job Tracking Mode */}
+            <FormField
+              control={form.control}
+              name="jobTrackingMode"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Job Tracking Mode</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value}>
+                    <FormControl>
+                      <SelectTrigger data-testid="select-job-tracking-mode">
+                        <SelectValue placeholder="Select job tracking mode" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="none">No Job Tracking</SelectItem>
+                      <SelectItem value="select_at_punch">Select Job at Punch (Option A)</SelectItem>
+                      <SelectItem value="job_switching">Job Switching (Option B)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormDescription>
+                    <strong>None:</strong> No job tracking.<br/>
+                    <strong>Option A:</strong> Employees select a job when clocking in/out.<br/>
+                    <strong>Option B:</strong> Employees can switch jobs without clocking out.
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -590,6 +622,10 @@ export default function AdminSettings() {
             <MapPin className="h-4 w-4 mr-2" />
             Sites Management
           </TabsTrigger>
+          <TabsTrigger value="jobs" data-testid="tab-jobs">
+            <Briefcase className="h-4 w-4 mr-2" />
+            Jobs
+          </TabsTrigger>
           <TabsTrigger value="system" data-testid="tab-system">
             <Settings className="h-4 w-4 mr-2" />
             System Settings
@@ -604,6 +640,11 @@ export default function AdminSettings() {
         {/* Sites Management Tab */}
         <TabsContent value="sites">
           <SitesManagement />
+        </TabsContent>
+
+        {/* Jobs Tab */}
+        <TabsContent value="jobs">
+          <JobsManagement />
         </TabsContent>
 
         {/* System Settings Tab */}
