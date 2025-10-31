@@ -2,11 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace } from "lucide-react";
+import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace, Briefcase } from "lucide-react";
 import { formatPunchTime } from "@shared/rules";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Employee, Site as BaseSite, Punch } from "@shared/schema";
+import type { Employee, Site as BaseSite, Punch, Company, Job } from "@shared/schema";
 
 // Extend Site type to include authMethod from company
 type Site = BaseSite & {
@@ -25,6 +26,7 @@ export default function KioskPage() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { toast } = useToast();
@@ -34,6 +36,20 @@ export default function KioskPage() {
     queryKey: [`/api/sites/${siteId}`],
     enabled: !!siteId,
   });
+
+  // Fetch company settings to get job tracking mode
+  const { data: company } = useQuery<Company>({
+    queryKey: ["/api/admin/company/settings"],
+  });
+
+  // Fetch active jobs if job tracking is enabled
+  const { data: jobs = [] } = useQuery<Job[]>({
+    queryKey: ["/api/admin/jobs"],
+    enabled: company?.jobTrackingMode !== "none",
+  });
+
+  // Filter only active jobs
+  const activeJobs = jobs.filter(job => job.active);
 
   // Fetch employee status after verification
   const { data: employeeStatus } = useQuery<{ currentlyIn: boolean; lastPunch: Punch | null }>({
@@ -213,6 +229,46 @@ export default function KioskPage() {
     return () => stopCamera();
   }, [authMethod, verifiedEmployee, showSuccess]);
 
+  // Job switching mutation (Option B: job_switching mode)
+  const switchJobMutation = useMutation({
+    mutationFn: async (newJobId: number | null) => {
+      if (!verifiedEmployee) throw new Error("No employee verified");
+      
+      const payload: any = {
+        employeeId: verifiedEmployee.id,
+        siteId,
+        jobId: newJobId,
+      };
+      
+      // Add authentication data based on method
+      if (authMethod === "pin") {
+        payload.pin = pin;
+      } else if (authMethod === "face_recognition" && capturedFaceImage) {
+        payload.faceImageData = capturedFaceImage;
+      }
+      
+      const response = await apiRequest("POST", "/api/kiosk/switch-job", payload);
+      return await response.json();
+    },
+    onSuccess: () => {
+      toast({
+        title: "Job Switched",
+        description: "You are now working on a different job.",
+      });
+      if (verifiedEmployee) {
+        queryClient.invalidateQueries({ queryKey: [`/api/employees/${verifiedEmployee.id}/status`] });
+      }
+      setSelectedJobId(null);
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Job Switch Failed",
+        description: error.message || "Please try again",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
@@ -222,6 +278,11 @@ export default function KioskPage() {
       if (site?.geofenceType !== "none" && !location) {
         throw new Error("Location is required for this site. Please enable location services.");
       }
+
+      // Check if job selection is required (Option A: select_at_punch mode)
+      if (company?.jobTrackingMode === "select_at_punch" && !selectedJobId) {
+        throw new Error("Please select a job before clocking in/out.");
+      }
       
       // Build request payload based on auth method
       const payload: any = {
@@ -230,6 +291,7 @@ export default function KioskPage() {
         type,
         lat: location?.lat,
         lng: location?.lng,
+        jobId: selectedJobId,
       };
       
       // Add authentication data based on method
@@ -315,6 +377,8 @@ export default function KioskPage() {
     setShowSuccess(false);
     setLastPunchType(null);
     setCapturedFaceImage(null);
+    setSelectedJobId(null);
+    setShowAdminChoice(false);
     stopCamera();
   };
 
@@ -555,6 +619,77 @@ export default function KioskPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Job Selection (Option A: select_at_punch) */}
+          {company?.jobTrackingMode === "select_at_punch" && activeJobs.length > 0 && (
+            <Card>
+              <CardContent className="pt-6">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="h-5 w-5 text-primary" />
+                    <label className="text-sm font-medium">Select Job</label>
+                  </div>
+                  <Select 
+                    value={selectedJobId?.toString() || "none"} 
+                    onValueChange={(value) => setSelectedJobId(value === "none" ? null : Number(value))}
+                  >
+                    <SelectTrigger data-testid="select-job">
+                      <SelectValue placeholder="Choose a job" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No Job Selected</SelectItem>
+                      {activeJobs.map((job) => (
+                        <SelectItem key={job.id} value={job.id.toString()}>
+                          {job.name} {job.code && `(${job.code})`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Job Switching (Option B: job_switching) - Only when clocked in */}
+          {company?.jobTrackingMode === "job_switching" && currentlyIn && activeJobs.length > 0 && (
+            <Card>
+              <CardContent className="pt-6">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="h-5 w-5 text-primary" />
+                    <label className="text-sm font-medium">Switch Job</label>
+                  </div>
+                  <Select 
+                    value={selectedJobId?.toString() || "none"} 
+                    onValueChange={(value) => setSelectedJobId(value === "none" ? null : Number(value))}
+                  >
+                    <SelectTrigger data-testid="select-switch-job">
+                      <SelectValue placeholder="Choose a new job" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No Job</SelectItem>
+                      {activeJobs.map((job) => (
+                        <SelectItem key={job.id} value={job.id.toString()}>
+                          {job.name} {job.code && `(${job.code})`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {selectedJobId !== null && (
+                    <Button
+                      className="w-full"
+                      onClick={() => switchJobMutation.mutate(selectedJobId)}
+                      disabled={switchJobMutation.isPending}
+                      data-testid="button-switch-job"
+                    >
+                      <Briefcase className="mr-2 h-4 w-4" />
+                      {switchJobMutation.isPending ? "Switching..." : "Switch to This Job"}
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Clock in/out buttons */}
           <div className="grid grid-cols-1 gap-4">

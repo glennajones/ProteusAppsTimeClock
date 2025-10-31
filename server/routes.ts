@@ -170,7 +170,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // POST /api/kiosk/punch - Record a punch
   app.post("/api/kiosk/punch", async (req, res) => {
     try {
-      const { employeeId, siteId, type, pin, faceImageData, deviceId, lat, lng } = punchRequestSchema.parse(req.body);
+      const { employeeId, siteId, type, pin, faceImageData, deviceId, lat, lng, jobId } = punchRequestSchema.parse(req.body);
 
       // Verify employee exists and is active
       const employee = await storage.getEmployee(employeeId);
@@ -254,12 +254,99 @@ export async function registerRoutes(app: Express): Promise<Server> {
         deviceId,
         lat,
         lng,
+        jobId: jobId ?? null,
       });
 
       res.json({ punch });
     } catch (error: any) {
       console.error("Punch error:", error);
       res.status(400).json({ message: error.message || "Punch failed" });
+    }
+  });
+
+  // POST /api/kiosk/switch-job - Switch job while clocked in (Option B: job_switching mode)
+  app.post("/api/kiosk/switch-job", async (req, res) => {
+    try {
+      const { employeeId, siteId, jobId, pin, faceImageData } = req.body;
+
+      // Verify employee exists and is active
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee || !employee.active) {
+        return res.status(404).json({ message: "Employee not found or inactive" });
+      }
+
+      // Get site and company
+      const site = await storage.getSite(siteId);
+      if (!site) {
+        return res.status(404).json({ message: "Site not found" });
+      }
+
+      const company = await storage.getCompany(site.companyId);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      // Verify job tracking mode is job_switching
+      if (company.jobTrackingMode !== "job_switching") {
+        return res.status(400).json({ message: "Job switching is not enabled for this company" });
+      }
+
+      // Verify authentication
+      if (company.authMethod === "pin") {
+        if (!pin) {
+          return res.status(400).json({ message: "PIN is required" });
+        }
+        const isPinValid = await bcrypt.compare(pin, employee.pinHash);
+        if (!isPinValid) {
+          return res.status(401).json({ message: "Invalid PIN" });
+        }
+      } else if (company.authMethod === "face_recognition") {
+        if (!faceImageData) {
+          return res.status(400).json({ message: "Face image is required" });
+        }
+        if (!employee.faceTemplateUrl) {
+          return res.status(400).json({ message: "Employee not enrolled for face recognition" });
+        }
+        const similarityScore = compareFaceImages(faceImageData, employee.faceTemplateUrl);
+        if (similarityScore < 0.8) {
+          return res.status(401).json({ message: "Face not recognized" });
+        }
+      }
+
+      // Check if employee is currently clocked in
+      const recentPunches = await storage.getPunchesByEmployee(employeeId, 1);
+      const currentlyIn = hasOpenShift(recentPunches);
+
+      if (!currentlyIn) {
+        return res.status(400).json({ message: "You must be clocked in to switch jobs" });
+      }
+
+      // Create OUT punch for current job
+      const now = new Date();
+      const roundedTime = roundPunch(now);
+      const lastPunch = recentPunches[0];
+
+      await storage.createPunch({
+        employeeId,
+        siteId,
+        type: "OUT",
+        at: roundedTime,
+        jobId: lastPunch?.jobId ?? null,
+      });
+
+      // Create IN punch for new job
+      const newPunch = await storage.createPunch({
+        employeeId,
+        siteId,
+        type: "IN",
+        at: roundedTime,
+        jobId: jobId ?? null,
+      });
+
+      res.json({ punch: newPunch, message: "Job switched successfully" });
+    } catch (error: any) {
+      console.error("Job switch error:", error);
+      res.status(400).json({ message: error.message || "Job switch failed" });
     }
   });
 

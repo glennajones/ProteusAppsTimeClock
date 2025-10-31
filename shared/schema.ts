@@ -227,6 +227,7 @@ export const punchRequestSchema = z.object({
   deviceId: z.string().optional(),
   lat: z.string().optional(),
   lng: z.string().optional(),
+  jobId: z.number().int().positive().nullable().optional(),
 });
 
 export type PinVerification = z.infer<typeof pinVerificationSchema>;
