@@ -1,8 +1,9 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
-  companies, sites, employees, punches, systemSettings, activityLogs,
+  companies, sites, jobs, employees, punches, systemSettings, activityLogs,
   type Company, type InsertCompany,
   type Site, type InsertSite,
+  type Job, type InsertJob,
   type Employee, type InsertEmployee,
   type Punch, type InsertPunch,
   type SystemSettings, type InsertSystemSettings,
@@ -23,6 +24,14 @@ export interface IStorage {
   createSite(site: InsertSite): Promise<Site>;
   updateSite(id: number, data: Partial<Site>): Promise<Site | undefined>;
   deleteSite(id: number): Promise<boolean>;
+  
+  // Job operations
+  getJob(id: number): Promise<Job | undefined>;
+  getJobsByCompany(companyId: number): Promise<Job[]>;
+  getActiveJobs(companyId: number): Promise<Job[]>;
+  createJob(job: InsertJob): Promise<Job>;
+  updateJob(id: number, data: Partial<Job>): Promise<Job | undefined>;
+  deleteJob(id: number): Promise<boolean>;
   
   // Employee operations
   getEmployee(id: number): Promise<Employee | undefined>;
@@ -107,6 +116,48 @@ export class DatabaseStorage implements IStorage {
     const result = await db
       .delete(sites)
       .where(eq(sites.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Job operations
+  async getJob(id: number): Promise<Job | undefined> {
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    return job || undefined;
+  }
+
+  async getJobsByCompany(companyId: number): Promise<Job[]> {
+    return await db.select().from(jobs).where(eq(jobs.companyId, companyId));
+  }
+
+  async getActiveJobs(companyId: number): Promise<Job[]> {
+    return await db
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.companyId, companyId), eq(jobs.active, true)));
+  }
+
+  async createJob(insertJob: InsertJob): Promise<Job> {
+    const [job] = await db
+      .insert(jobs)
+      .values(insertJob)
+      .returning();
+    return job;
+  }
+
+  async updateJob(id: number, data: Partial<Job>): Promise<Job | undefined> {
+    const [job] = await db
+      .update(jobs)
+      .set(data)
+      .where(eq(jobs.id, id))
+      .returning();
+    return job || undefined;
+  }
+
+  async deleteJob(id: number): Promise<boolean> {
+    const result = await db
+      .delete(jobs)
+      .where(eq(jobs.id, id))
       .returning();
     return result.length > 0;
   }
