@@ -641,6 +641,119 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ==================== ADMIN JOBS ROUTES ====================
+
+  // GET /api/admin/jobs - Get all jobs for company
+  app.get("/api/admin/jobs", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1; // Single-tenant
+      const jobs = await storage.getJobsByCompany(companyId);
+      
+      // Log activity
+      await storage.createActivityLog({
+        companyId,
+        employeeId: req.session.adminId!,
+        action: "VIEW_JOBS",
+        entityType: "jobs",
+      });
+      
+      res.json({ jobs });
+    } catch (error: any) {
+      console.error("Fetch jobs error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch jobs" });
+    }
+  });
+
+  // POST /api/admin/jobs - Create new job
+  app.post("/api/admin/jobs", requireAdmin, async (req, res) => {
+    try {
+      const { name, code } = req.body;
+      
+      if (!name) {
+        return res.status(400).json({ message: "Job name is required" });
+      }
+      
+      const job = await storage.createJob({
+        companyId: 1, // Single-tenant
+        name,
+        code: code || null,
+        active: true,
+      });
+      
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "CREATE_JOB",
+        entityType: "jobs",
+        entityId: job.id,
+        details: `Created job: ${name}`,
+      });
+      
+      res.json({ job });
+    } catch (error: any) {
+      console.error("Create job error:", error);
+      res.status(400).json({ message: error.message || "Failed to create job" });
+    }
+  });
+
+  // PUT /api/admin/jobs/:id - Update job
+  app.put("/api/admin/jobs/:id", requireAdmin, async (req, res) => {
+    try {
+      const jobId = parseInt(req.params.id);
+      const { name, code, active } = req.body;
+      
+      const job = await storage.updateJob(jobId, { name, code, active });
+      
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "UPDATE_JOB",
+        entityType: "jobs",
+        entityId: job.id,
+        details: `Updated job: ${name}`,
+      });
+      
+      res.json({ job });
+    } catch (error: any) {
+      console.error("Update job error:", error);
+      res.status(400).json({ message: error.message || "Failed to update job" });
+    }
+  });
+
+  // DELETE /api/admin/jobs/:id - Delete job
+  app.delete("/api/admin/jobs/:id", requireAdmin, async (req, res) => {
+    try {
+      const jobId = parseInt(req.params.id);
+      
+      const deleted = await storage.deleteJob(jobId);
+      
+      if (!deleted) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "DELETE_JOB",
+        entityType: "jobs",
+        entityId: jobId,
+        details: `Deleted job`,
+      });
+      
+      res.json({ message: "Job deleted successfully" });
+    } catch (error: any) {
+      console.error("Delete job error:", error);
+      res.status(400).json({ message: error.message || "Failed to delete job" });
+    }
+  });
+
   // ==================== ADMIN REPORTS ROUTES ====================
 
   // GET /api/admin/reports/summary - Get summary statistics
