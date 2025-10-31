@@ -1,12 +1,13 @@
+import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
-import type { Employee, Punch, Job } from "@shared/schema";
-import { useEffect } from "react";
+import type { Employee, Punch, Job, Company } from "@shared/schema";
 
 type DashboardData = {
   currentlyIn: boolean;
@@ -31,11 +32,17 @@ type DashboardData = {
 
 export default function EmployeeDashboardPage() {
   const { toast } = useToast();
+  const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
 
   // Fetch current employee
   const { data: employeeData, isLoading: isLoadingEmployee, error: employeeError } = useQuery<{ employee: Employee }>({
     queryKey: ["/api/employee/me"],
     retry: false, // Don't retry on 401
+  });
+
+  // Fetch company settings to know job tracking mode
+  const { data: company } = useQuery<Company>({
+    queryKey: ["/api/admin/company/settings"],
   });
 
   // Fetch dashboard data
@@ -46,7 +53,7 @@ export default function EmployeeDashboardPage() {
   });
 
   // Fetch jobs for display (public kiosk endpoint with employee's siteId)
-  const { data: jobs = [] } = useQuery<Job[]>({
+  const { data: jobs = [], isLoading: jobsLoading } = useQuery<Job[]>({
     queryKey: ["/api/kiosk/jobs", employeeData?.employee?.siteId],
     queryFn: async () => {
       const siteId = employeeData?.employee?.siteId;
@@ -55,7 +62,7 @@ export default function EmployeeDashboardPage() {
       if (!response.ok) return [];
       return response.json();
     },
-    enabled: !!employeeData?.employee?.siteId,
+    enabled: !!employeeData?.employee?.siteId && company?.jobTrackingMode !== "none",
   });
 
   // Redirect to login if not authenticated
@@ -76,8 +83,14 @@ export default function EmployeeDashboardPage() {
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
+      // Check if job selection is required (Option A: select_at_punch mode)
+      if (company?.jobTrackingMode === "select_at_punch" && !selectedJobId) {
+        throw new Error("Please select a job before clocking in/out.");
+      }
+      
       const response = await apiRequest("POST", "/api/employee/punch", {
         type,
+        jobId: selectedJobId,
       });
       return await response.json();
     },
@@ -178,6 +191,32 @@ export default function EmployeeDashboardPage() {
               </div>
             </div>
 
+            {/* Job Selection (Option A: select_at_punch) */}
+            {company?.jobTrackingMode === "select_at_punch" && jobs.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Briefcase className="h-4 w-4 text-muted-foreground" />
+                  <label className="text-sm font-medium">Select Job</label>
+                </div>
+                <Select 
+                  value={selectedJobId?.toString() || "none"} 
+                  onValueChange={(value) => setSelectedJobId(value === "none" ? null : Number(value))}
+                >
+                  <SelectTrigger data-testid="select-job">
+                    <SelectValue placeholder="Choose a job" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No Job Selected</SelectItem>
+                    {jobs.map((job) => (
+                      <SelectItem key={job.id} value={job.id.toString()}>
+                        {job.name} {job.code && `(${job.code})`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
             {/* Clock In/Out Buttons */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Button
@@ -185,11 +224,11 @@ export default function EmployeeDashboardPage() {
                 variant={currentlyIn ? "secondary" : "default"}
                 className="h-16 text-lg"
                 onClick={() => punchMutation.mutate("IN")}
-                disabled={currentlyIn || punchMutation.isPending}
+                disabled={currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
                 data-testid="button-clock-in"
               >
                 <Clock className="mr-2 h-5 w-5" />
-                Clock In
+                {jobsLoading ? "Loading Jobs..." : "Clock In"}
               </Button>
 
               <Button
@@ -197,11 +236,11 @@ export default function EmployeeDashboardPage() {
                 variant={!currentlyIn ? "secondary" : "destructive"}
                 className="h-16 text-lg"
                 onClick={() => punchMutation.mutate("OUT")}
-                disabled={!currentlyIn || punchMutation.isPending}
+                disabled={!currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
                 data-testid="button-clock-out"
               >
                 <Clock className="mr-2 h-5 w-5" />
-                Clock Out
+                {jobsLoading ? "Loading Jobs..." : "Clock Out"}
               </Button>
             </div>
           </CardContent>
