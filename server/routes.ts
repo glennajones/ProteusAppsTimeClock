@@ -279,12 +279,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Site not found" });
       }
       
-      // Get all jobs for this company only
-      const allJobs = await storage.getAllJobs();
-      const companyJobs = allJobs.filter((job: any) => job.companyId === site.companyId && job.active);
+      // Get all jobs for this company
+      const companyJobs = await storage.getJobsByCompany(site.companyId);
+      
+      // Filter to only active jobs for kiosk use
+      const activeJobs = companyJobs.filter((job: any) => job.active);
       
       // Return as array (not wrapped in object) for kiosk compatibility
-      res.json(companyJobs);
+      res.json(activeJobs);
     } catch (error: any) {
       console.error("Get kiosk jobs error:", error);
       res.status(400).json({ message: error.message || "Failed to fetch jobs" });

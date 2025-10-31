@@ -43,7 +43,7 @@ export default function KioskPage() {
   });
 
   // Fetch active jobs ONLY after employee verification (uses verified employee's siteId)
-  const { data: activeJobs = [] } = useQuery<Job[]>({
+  const { data: activeJobs = [], isLoading: jobsLoading } = useQuery<Job[]>({
     queryKey: ["/api/kiosk/jobs", verifiedEmployee?.siteId],
     queryFn: async () => {
       if (!verifiedEmployee) return [];
@@ -701,11 +701,11 @@ export default function KioskPage() {
               variant={currentlyIn ? "secondary" : "default"}
               className="h-24 text-2xl font-semibold"
               onClick={() => handlePunch("IN")}
-              disabled={currentlyIn || punchMutation.isPending}
+              disabled={currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
               data-testid="button-clock-in"
             >
               <Clock className="mr-3 h-8 w-8" />
-              Clock In
+              {jobsLoading ? "Loading Jobs..." : "Clock In"}
             </Button>
             
             <Button
@@ -713,11 +713,11 @@ export default function KioskPage() {
               variant={!currentlyIn ? "secondary" : "destructive"}
               className="h-24 text-2xl font-semibold"
               onClick={() => handlePunch("OUT")}
-              disabled={!currentlyIn || punchMutation.isPending}
+              disabled={!currentlyIn || punchMutation.isPending || (company?.jobTrackingMode !== "none" && jobsLoading)}
               data-testid="button-clock-out"
             >
               <Clock className="mr-3 h-8 w-8" />
-              Clock Out
+              {jobsLoading ? "Loading Jobs..." : "Clock Out"}
             </Button>
           </div>
         </div>
