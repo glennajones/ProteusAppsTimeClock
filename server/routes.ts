@@ -1352,7 +1352,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Not authenticated" });
       }
       
-      const { type } = req.body;
+      const { type, jobId } = req.body;
       
       if (!type) {
         return res.status(400).json({ message: "Type is required" });
@@ -1379,10 +1379,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const punches = await storage.getPunchesByEmployee(employeeId, 1);
       const currentlyIn = punches.length > 0 && punches[0].type === "IN";
       
+      console.log(`[PUNCH DEBUG] Employee ${employeeId} trying to ${type}. CurrentlyIn: ${currentlyIn}, Last punch: ${punches.length > 0 ? punches[0].type : 'none'}`);
+      
       const { validatePunchSequence, roundPunch } = await import("@shared/rules");
       const validation = validatePunchSequence(currentlyIn, type);
       
       if (!validation.valid) {
+        console.log(`[PUNCH DEBUG] Validation failed: ${validation.error}`);
         return res.status(400).json({ message: validation.error });
       }
       
@@ -1395,9 +1398,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         lat: null,
         lng: null,
         deviceId: "employee-portal",
+        jobId: jobId || null,
       };
       
       const punch = await storage.createPunch(punchData);
+      console.log(`[PUNCH DEBUG] Punch created successfully: ID ${punch.id}, Type ${punch.type}, JobId ${punch.jobId}`);
       res.json({ punch });
     } catch (error: any) {
       console.error("Punch error:", error);
