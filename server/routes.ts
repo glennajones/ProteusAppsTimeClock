@@ -638,16 +638,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode } = req.body;
       
-      console.log("Received company settings update:", { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode });
-      
       const updateData: Partial<any> = {};
       
       if (payPeriodType !== undefined) updateData.payPeriodType = payPeriodType;
       if (payPeriodStartDate !== undefined) updateData.payPeriodStartDate = new Date(payPeriodStartDate);
       if (weekStartDay !== undefined) updateData.weekStartDay = parseInt(weekStartDay);
       if (jobTrackingMode !== undefined) updateData.jobTrackingMode = jobTrackingMode;
-      
-      console.log("Update data to be saved:", updateData);
       
       // Single-tenant: always use companyId=1
       const company = await storage.updateCompany(1, updateData);
