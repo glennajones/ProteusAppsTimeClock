@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace, Briefcase } from "lucide-react";
+import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace, Briefcase, KeyRound, UserCircle } from "lucide-react";
 import { formatPunchTime } from "@shared/rules";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Employee, Site as BaseSite, Punch, Company, Job } from "@shared/schema";
+import { Link } from "wouter";
 
 // Extend Site type to include authMethod from company
 type Site = BaseSite & {
@@ -921,6 +922,22 @@ export default function KioskPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* Dev Quick Links */}
+        <div className="mt-4 flex gap-2 justify-center">
+          <Link href="/admin/login">
+            <Button variant="outline" size="sm" data-testid="link-admin-login">
+              <KeyRound className="h-4 w-4 mr-2" />
+              Admin Login
+            </Button>
+          </Link>
+          <Link href="/">
+            <Button variant="outline" size="sm" data-testid="link-employee-login">
+              <UserCircle className="h-4 w-4 mr-2" />
+              Employee Login
+            </Button>
+          </Link>
+        </div>
       </div>
     </div>
   );
