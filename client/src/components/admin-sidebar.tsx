@@ -1,4 +1,4 @@
-import { Users, Clock, BarChart3, Settings, LogOut } from "lucide-react";
+import { Users, Clock, BarChart3, Settings, LogOut, KeyRound, UserCircle } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -72,6 +72,30 @@ export function AdminSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Quick Links (Dev)</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={location === "/admin/login"}>
+                  <Link href="/admin/login" data-testid="link-admin-login">
+                    <KeyRound className="h-4 w-4" />
+                    <span>Admin Login</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton asChild isActive={location === "/"}>
+                  <Link href="/" data-testid="link-employee-login">
+                    <UserCircle className="h-4 w-4" />
+                    <span>Employee Login</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
