@@ -636,13 +636,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // PUT /api/admin/company/settings - Update company settings
   app.put("/api/admin/company/settings", requireAdmin, async (req, res) => {
     try {
-      const { payPeriodType, payPeriodStartDate, weekStartDay } = req.body;
+      const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode } = req.body;
       
       const updateData: Partial<any> = {};
       
       if (payPeriodType !== undefined) updateData.payPeriodType = payPeriodType;
       if (payPeriodStartDate !== undefined) updateData.payPeriodStartDate = new Date(payPeriodStartDate);
       if (weekStartDay !== undefined) updateData.weekStartDay = parseInt(weekStartDay);
+      if (jobTrackingMode !== undefined) updateData.jobTrackingMode = jobTrackingMode;
       
       // Single-tenant: always use companyId=1
       const company = await storage.updateCompany(1, updateData);
