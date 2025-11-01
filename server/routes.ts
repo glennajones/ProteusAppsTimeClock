@@ -948,12 +948,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       // Get all active employees
       const activeEmployees = await storage.getActiveEmployees(companyId);
-      const totalEmployees = activeEmployees.length;
       
       // Get today's punches (using company's default timezone from first site or UTC)
       const sites = await storage.getSitesByCompany(companyId);
       const defaultTz = sites.length > 0 ? sites[0].tz : "UTC";
-      const { getTodayRange, hasOpenShift, calculateHoursFromPunches, getWeekRange } = await import("@shared/rules");
+      const { getTodayRange, hasOpenShift, calculateHoursFromPunches, getWeekRange, getPayPeriodRange } = await import("@shared/rules");
       const todayRange = getTodayRange(defaultTz);
       
       const todayPunches = await storage.getPunchesByDateRange(
@@ -991,9 +990,60 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const totalHours = Array.from(employeeHours.values()).reduce((sum, h) => sum + h, 0);
       const avgHoursPerWeek = activeEmployees.length > 0 ? totalHours / activeEmployees.length : 0;
       
+      // Calculate total hours for the current pay period
+      const payPeriodRange = getPayPeriodRange(
+        company.payPeriodType,
+        company.payPeriodStartDate,
+        company.weekStartDay,
+        defaultTz
+      );
+      
+      // Fetch all punches within the pay period
+      const payPeriodPunches = await storage.getPunchesByDateRange(
+        companyId,
+        payPeriodRange.start,
+        payPeriodRange.end
+      );
+      
+      // Calculate total hours for all employees in the pay period
+      let totalHoursPayPeriod = 0;
+      for (const employee of activeEmployees) {
+        // Get employee's punches within pay period
+        let empPunches = payPeriodPunches.filter(p => p.employeeId === employee.id);
+        
+        // Check if we need to fetch prior punches to complete boundary-spanning shifts
+        // This handles two cases:
+        // 1. First punch in period is OUT (need previous IN)
+        // 2. No punches in period but employee might be clocked in from before
+        const needsPriorPunch = empPunches.length === 0 || 
+                                (empPunches.length > 0 && empPunches[0].type === "OUT");
+        
+        if (needsPriorPunch) {
+          const allPunches = await storage.getPunchesByEmployee(employee.id, 100);
+          // Find the last punch before the pay period
+          const priorPunch = allPunches
+            .filter(p => new Date(p.at) < payPeriodRange.start)
+            .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())[0];
+          
+          // Only include the prior punch if it's an IN (indicating an open shift)
+          if (priorPunch && priorPunch.type === "IN") {
+            empPunches = [priorPunch, ...empPunches];
+          }
+        }
+        
+        // Sort punches chronologically to ensure correct pairing
+        empPunches.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+        
+        // Only count hours that fall within the pay period window
+        // For open shifts, cap at current time (not future pay period end)
+        const effectiveEnd = new Date(Math.min(payPeriodRange.end.getTime(), Date.now()));
+        const hours = calculateHoursFromPunches(empPunches, effectiveEnd, payPeriodRange.start);
+        totalHoursPayPeriod += hours;
+      }
+      
       res.json({
         summary: {
-          totalEmployees,
+          totalHoursPayPeriod: Math.round(totalHoursPayPeriod * 10) / 10, // Round to 1 decimal
           punchesToday,
           clockedInCount,
           avgHoursPerWeek: Math.round(avgHoursPerWeek * 100) / 100, // Round to 2 decimals

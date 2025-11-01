@@ -189,7 +189,8 @@ export function validateGeofence(
  */
 export function calculateHoursFromPunches(
   punches: Array<{ type: "IN" | "OUT"; at: Date | string }>,
-  rangeEnd?: Date
+  rangeEnd?: Date,
+  rangeStart?: Date
 ): number {
   if (punches.length === 0) return 0;
 
@@ -202,8 +203,19 @@ export function calculateHoursFromPunches(
     if (punch.type === "IN") {
       lastIn = punchTime;
     } else if (punch.type === "OUT" && lastIn) {
-      const duration = punchTime.getTime() - lastIn.getTime();
-      totalMilliseconds += duration;
+      // Calculate the overlap between the shift and the range window
+      const shiftStart = lastIn.getTime();
+      const shiftEnd = punchTime.getTime();
+      
+      // Clamp the shift to the range window if specified
+      const effectiveStart = rangeStart ? Math.max(shiftStart, rangeStart.getTime()) : shiftStart;
+      const effectiveEnd = rangeEnd ? Math.min(shiftEnd, rangeEnd.getTime()) : shiftEnd;
+      
+      // Only add duration if there's overlap
+      if (effectiveEnd > effectiveStart) {
+        totalMilliseconds += (effectiveEnd - effectiveStart);
+      }
+      
       lastIn = null;
     }
   }
@@ -211,10 +223,15 @@ export function calculateHoursFromPunches(
   // If still clocked in, count time until rangeEnd (for reports) or now (for live display)
   if (lastIn) {
     const endTime = rangeEnd || new Date();
-    const duration = endTime.getTime() - lastIn.getTime();
-    // Only add duration if positive (in case rangeEnd is before lastIn)
-    if (duration > 0) {
-      totalMilliseconds += duration;
+    const shiftStart = lastIn.getTime();
+    
+    // Clamp to range window if specified
+    const effectiveStart = rangeStart ? Math.max(shiftStart, rangeStart.getTime()) : shiftStart;
+    const effectiveEnd = endTime.getTime();
+    
+    // Only add duration if there's overlap within the range
+    if (effectiveEnd > effectiveStart) {
+      totalMilliseconds += (effectiveEnd - effectiveStart);
     }
   }
 

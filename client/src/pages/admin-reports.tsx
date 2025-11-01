@@ -13,7 +13,7 @@ import { format, subDays } from "date-fns";
 import type { Employee } from "@shared/schema";
 
 interface ReportsSummary {
-  totalEmployees: number;
+  totalHoursPayPeriod: number;
   punchesToday: number;
   clockedInCount: number;
   avgHoursPerWeek: number;
@@ -162,22 +162,22 @@ export default function AdminReports() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Total Employees</CardDescription>
+            <CardDescription>Total Hours (Pay Period)</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-3">
               <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Users className="h-6 w-6 text-primary" />
+                <Clock className="h-6 w-6 text-primary" />
               </div>
               <div>
                 {summaryLoading ? (
                   <Skeleton className="h-9 w-16" />
                 ) : (
-                  <div className="text-3xl font-bold" data-testid="text-total-employees">
-                    {summary?.totalEmployees ?? 0}
+                  <div className="text-3xl font-bold" data-testid="text-total-hours-pay-period">
+                    {summary?.totalHoursPayPeriod?.toFixed(1) ?? "0.0"}
                   </div>
                 )}
-                <p className="text-xs text-muted-foreground">Active accounts</p>
+                <p className="text-xs text-muted-foreground">All employees</p>
               </div>
             </div>
           </CardContent>
