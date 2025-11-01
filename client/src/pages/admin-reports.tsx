@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart3, TrendingUp, Users, Clock, Download, Filter } from "lucide-react";
+import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
 import { format, subDays } from "date-fns";
 import type { Employee } from "@shared/schema";
@@ -23,6 +24,15 @@ interface DetailedReport {
   displayName: string;
   email: string;
   totalHours: number;
+  punchCount: number;
+}
+
+interface DailyReport {
+  date: string;
+  employeeId: number;
+  displayName: string;
+  email: string;
+  hours: number;
   punchCount: number;
 }
 
@@ -61,9 +71,29 @@ export default function AdminReports() {
     },
   });
 
+  // Fetch daily breakdown reports
+  const { data: dailyData, isLoading: dailyLoading } = useQuery<{ dailyReports: DailyReport[] }>({
+    queryKey: ["/api/admin/reports/daily", startDate, endDate, selectedEmployeeId],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        startDate,
+        endDate,
+      });
+      if (selectedEmployeeId !== "all") {
+        params.append("employeeId", selectedEmployeeId);
+      }
+      const response = await fetch(`/api/admin/reports/daily?${params}`, {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Failed to fetch daily reports");
+      return response.json();
+    },
+  });
+
   const summary = summaryData?.summary;
   const employees = employeesData?.employees || [];
   const reports = detailedData?.reports || [];
+  const dailyReports = dailyData?.dailyReports || [];
 
   const handleExportCSV = () => {
     if (reports.length === 0) return;
@@ -85,7 +115,33 @@ export default function AdminReports() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `hours-report-${startDate}-to-${endDate}.csv`;
+    a.download = `hours-summary-${startDate}-to-${endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportDailyCSV = () => {
+    if (dailyReports.length === 0) return;
+
+    const headers = ["Date", "Employee Name", "Email", "Hours", "Punch Count"];
+    const rows = dailyReports.map(r => [
+      r.date,
+      r.displayName,
+      r.email,
+      r.hours.toFixed(2),
+      r.punchCount.toString(),
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map(row => row.join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `daily-breakdown-${startDate}-to-${endDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -197,10 +253,10 @@ export default function AdminReports() {
         </Card>
       </div>
 
-      {/* Detailed Reports */}
+      {/* Reports with Tabs */}
       <Card>
         <CardHeader>
-          <CardTitle>Hours Worked Report</CardTitle>
+          <CardTitle>Hours Worked Reports</CardTitle>
           <CardDescription>
             View employee hours breakdown by date range
           </CardDescription>
@@ -248,76 +304,163 @@ export default function AdminReports() {
             </div>
           </div>
 
-          {/* Export Button */}
-          <div className="flex justify-end">
-            <Button
-              onClick={handleExportCSV}
-              disabled={reports.length === 0}
-              variant="outline"
-              data-testid="button-export-csv"
-            >
-              <Download className="h-4 w-4 mr-2" />
-              Export to CSV
-            </Button>
-          </div>
+          {/* Tabs for different report views */}
+          <Tabs defaultValue="summary" className="w-full">
+            <TabsList className="grid w-full grid-cols-2" data-testid="tabs-report-type">
+              <TabsTrigger value="summary" data-testid="tab-summary">
+                <BarChart3 className="h-4 w-4 mr-2" />
+                Summary
+              </TabsTrigger>
+              <TabsTrigger value="daily" data-testid="tab-daily">
+                <Calendar className="h-4 w-4 mr-2" />
+                Daily Breakdown
+              </TabsTrigger>
+            </TabsList>
 
-          {/* Reports Table */}
-          {detailedLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : reports.length === 0 ? (
-            <div className="text-center py-12 space-y-3">
-              <div className="flex justify-center">
-                <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
-                  <BarChart3 className="h-8 w-8 text-muted-foreground" />
+            {/* Summary Tab Content */}
+            <TabsContent value="summary" className="space-y-4">
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleExportCSV}
+                  disabled={reports.length === 0}
+                  variant="outline"
+                  data-testid="button-export-csv"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  Export to CSV
+                </Button>
+              </div>
+
+              {detailedLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
                 </div>
+              ) : reports.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="flex justify-center">
+                    <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                      <BarChart3 className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-lg">No Data Found</p>
+                    <p className="text-muted-foreground max-w-md mx-auto">
+                      No punch records found for the selected date range and employee filter.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="border rounded-md">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Employee Name</TableHead>
+                        <TableHead>Email</TableHead>
+                        <TableHead className="text-right">Total Hours</TableHead>
+                        <TableHead className="text-right">Punch Count</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {reports.map((report) => (
+                        <TableRow key={report.employeeId} data-testid={`row-report-${report.employeeId}`}>
+                          <TableCell className="font-medium">{report.displayName}</TableCell>
+                          <TableCell className="text-muted-foreground">{report.email}</TableCell>
+                          <TableCell className="text-right font-mono">
+                            {report.totalHours.toFixed(2)} hrs
+                          </TableCell>
+                          <TableCell className="text-right">{report.punchCount}</TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow className="font-bold bg-muted/50">
+                        <TableCell colSpan={2}>Total</TableCell>
+                        <TableCell className="text-right font-mono">
+                          {reports.reduce((sum, r) => sum + r.totalHours, 0).toFixed(2)} hrs
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {reports.reduce((sum, r) => sum + r.punchCount, 0)}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* Daily Breakdown Tab Content */}
+            <TabsContent value="daily" className="space-y-4">
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleExportDailyCSV}
+                  disabled={dailyReports.length === 0}
+                  variant="outline"
+                  data-testid="button-export-daily-csv"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  Export to CSV
+                </Button>
               </div>
-              <div className="space-y-1">
-                <p className="font-semibold text-lg">No Data Found</p>
-                <p className="text-muted-foreground max-w-md mx-auto">
-                  No punch records found for the selected date range and employee filter.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="border rounded-md">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Employee Name</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead className="text-right">Total Hours</TableHead>
-                    <TableHead className="text-right">Punch Count</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {reports.map((report) => (
-                    <TableRow key={report.employeeId} data-testid={`row-report-${report.employeeId}`}>
-                      <TableCell className="font-medium">{report.displayName}</TableCell>
-                      <TableCell className="text-muted-foreground">{report.email}</TableCell>
-                      <TableCell className="text-right font-mono">
-                        {report.totalHours.toFixed(2)} hrs
-                      </TableCell>
-                      <TableCell className="text-right">{report.punchCount}</TableCell>
-                    </TableRow>
-                  ))}
-                  {/* Summary Row */}
-                  <TableRow className="font-bold bg-muted/50">
-                    <TableCell colSpan={2}>Total</TableCell>
-                    <TableCell className="text-right font-mono">
-                      {reports.reduce((sum, r) => sum + r.totalHours, 0).toFixed(2)} hrs
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {reports.reduce((sum, r) => sum + r.punchCount, 0)}
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </div>
-          )}
+
+              {dailyLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : dailyReports.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="flex justify-center">
+                    <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                      <Calendar className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-lg">No Data Found</p>
+                    <p className="text-muted-foreground max-w-md mx-auto">
+                      No punch records found for the selected date range and employee filter.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="border rounded-md">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Employee Name</TableHead>
+                        <TableHead>Email</TableHead>
+                        <TableHead className="text-right">Hours</TableHead>
+                        <TableHead className="text-right">Punches</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {dailyReports.map((report, idx) => (
+                        <TableRow key={`${report.employeeId}-${report.date}`} data-testid={`row-daily-${idx}`}>
+                          <TableCell className="font-mono">{report.date}</TableCell>
+                          <TableCell className="font-medium">{report.displayName}</TableCell>
+                          <TableCell className="text-muted-foreground">{report.email}</TableCell>
+                          <TableCell className="text-right font-mono">
+                            {report.hours.toFixed(2)} hrs
+                          </TableCell>
+                          <TableCell className="text-right">{report.punchCount}</TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow className="font-bold bg-muted/50">
+                        <TableCell colSpan={3}>Total</TableCell>
+                        <TableCell className="text-right font-mono">
+                          {dailyReports.reduce((sum, r) => sum + r.hours, 0).toFixed(2)} hrs
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {dailyReports.reduce((sum, r) => sum + r.punchCount, 0)}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
     </div>
