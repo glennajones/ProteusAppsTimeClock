@@ -19,8 +19,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { ArrowDown, ArrowUp, Clock, Briefcase } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Briefcase, Edit } from "lucide-react";
 import { format } from "date-fns";
+import { EditPunchDialog } from "@/components/edit-punch-dialog";
 
 interface Punch {
   id: number;
@@ -50,6 +51,13 @@ interface Job {
 export default function AdminPunches() {
   const { admin } = useAdminAuth();
   const [filterEmployeeId, setFilterEmployeeId] = useState<string>("all");
+  const [selectedPunch, setSelectedPunch] = useState<Punch | null>(null);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+
+  const handlePunchClick = (punch: Punch) => {
+    setSelectedPunch(punch);
+    setIsEditDialogOpen(true);
+  };
 
   // Fetch employees for filter
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
@@ -174,18 +182,26 @@ export default function AdminPunches() {
                 </TableHeader>
                 <TableBody>
                   {punches.map((punch: Punch) => (
-                    <TableRow key={punch.id} data-testid={`row-punch-${punch.id}`}>
+                    <TableRow 
+                      key={punch.id} 
+                      data-testid={`row-punch-${punch.id}`}
+                      className="cursor-pointer hover-elevate active-elevate-2"
+                      onClick={() => handlePunchClick(punch)}
+                    >
                       <TableCell className="font-medium" data-testid={`text-employee-${punch.id}`}>
-                        {getEmployeeName(punch.employeeId)}
+                        <div className="flex items-center gap-2">
+                          <Edit className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                          {getEmployeeName(punch.employeeId)}
+                        </div>
                       </TableCell>
                       <TableCell>
                         {punch.type === "IN" ? (
-                          <Badge className="bg-green-600 hover:bg-green-700" data-testid={`badge-type-${punch.id}`}>
+                          <Badge className="bg-green-600 hover:bg-green-700 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
                             <ArrowDown className="h-3 w-3 mr-1" />
                             Clock In
                           </Badge>
                         ) : (
-                          <Badge variant="secondary" data-testid={`badge-type-${punch.id}`}>
+                          <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
                             <ArrowUp className="h-3 w-3 mr-1" />
                             Clock Out
                           </Badge>
@@ -225,6 +241,13 @@ export default function AdminPunches() {
           )}
         </CardContent>
       </Card>
+
+      {/* Edit Punch Dialog */}
+      <EditPunchDialog
+        punch={selectedPunch}
+        open={isEditDialogOpen}
+        onOpenChange={setIsEditDialogOpen}
+      />
     </div>
   );
 }
