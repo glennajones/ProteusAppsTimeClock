@@ -35,7 +35,8 @@ Multi-layer validation (Zod, business rules, DB constraints) with user feedback 
 ### Admin Portal
 Provides secure web-based access for managing employees, viewing punch history, and configuring system settings. Features:
 - **Employee Management**: CRUD operations for employees, including site assignment.
-- **Punch History**: View and filter employee punches.
+- **Punch History**: View, filter, and edit employee punches with complete audit trail.
+- **Punch Editing & Audit Trail**: Admins can edit punch records (type, timestamp, job assignment) with complete transaction history. Every edit captures before/after values, who made the change, when it was made, and an optional reason. Audit history provides accountability and compliance for payroll corrections.
 - **Admin Settings**:
     - **Company Settings**: Configure pay period types, anchor dates, authentication methods, and job tracking modes (None, Select at Punch, Job Switching).
     - **Sites Management**: CRUD for sites, including address, timezone, active status, and geofencing (radius or polygon). Inactive sites preserve historical data.

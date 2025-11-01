@@ -89,6 +89,27 @@ export const activityLogs = pgTable("activity_logs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+// Punch Audit History table (detailed punch edit tracking)
+export const punchAuditHistory = pgTable("punch_audit_history", {
+  id: serial("id").primaryKey(),
+  punchId: integer("punch_id").notNull().references(() => punches.id),
+  changedBy: integer("changed_by").notNull().references(() => employees.id),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  
+  // Original values (before change)
+  originalType: varchar("original_type", { length: 16 }).$type<"IN" | "OUT">().notNull(),
+  originalAt: timestamp("original_at", { withTimezone: true }).notNull(),
+  originalJobId: integer("original_job_id"),
+  
+  // New values (after change)
+  newType: varchar("new_type", { length: 16 }).$type<"IN" | "OUT">().notNull(),
+  newAt: timestamp("new_at", { withTimezone: true }).notNull(),
+  newJobId: integer("new_job_id"),
+  
+  // Optional reason/note
+  reason: varchar("reason", { length: 500 }),
+});
+
 // Relations
 export const companiesRelations = relations(companies, ({ many, one }) => ({
   sites: many(sites),
@@ -127,7 +148,7 @@ export const employeesRelations = relations(employees, ({ one, many }) => ({
   punches: many(punches),
 }));
 
-export const punchesRelations = relations(punches, ({ one }) => ({
+export const punchesRelations = relations(punches, ({ one, many }) => ({
   employee: one(employees, {
     fields: [punches.employeeId],
     references: [employees.id],
@@ -138,6 +159,26 @@ export const punchesRelations = relations(punches, ({ one }) => ({
   }),
   job: one(jobs, {
     fields: [punches.jobId],
+    references: [jobs.id],
+  }),
+  auditHistory: many(punchAuditHistory),
+}));
+
+export const punchAuditHistoryRelations = relations(punchAuditHistory, ({ one }) => ({
+  punch: one(punches, {
+    fields: [punchAuditHistory.punchId],
+    references: [punches.id],
+  }),
+  changedByEmployee: one(employees, {
+    fields: [punchAuditHistory.changedBy],
+    references: [employees.id],
+  }),
+  originalJob: one(jobs, {
+    fields: [punchAuditHistory.originalJobId],
+    references: [jobs.id],
+  }),
+  newJob: one(jobs, {
+    fields: [punchAuditHistory.newJobId],
     references: [jobs.id],
   }),
 }));
@@ -190,6 +231,11 @@ export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({
   createdAt: true,
 });
 
+export const insertPunchAuditHistorySchema = createInsertSchema(punchAuditHistory).omit({
+  id: true,
+  changedAt: true,
+});
+
 // Types
 export type Company = typeof companies.$inferSelect;
 export type InsertCompany = z.infer<typeof insertCompanySchema>;
@@ -211,6 +257,9 @@ export type InsertSystemSettings = z.infer<typeof insertSystemSettingsSchema>;
 
 export type ActivityLog = typeof activityLogs.$inferSelect;
 export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
+
+export type PunchAuditHistory = typeof punchAuditHistory.$inferSelect;
+export type InsertPunchAuditHistory = z.infer<typeof insertPunchAuditHistorySchema>;
 
 // Additional schemas for API operations
 export const pinVerificationSchema = z.object({
@@ -234,6 +283,7 @@ export const updatePunchSchema = z.object({
   type: z.enum(["IN", "OUT"]).optional(),
   at: z.string().optional(), // ISO timestamp string
   jobId: z.number().int().positive().nullable().optional(),
+  reason: z.string().max(500).optional(), // Optional reason for the change
 });
 
 export type PinVerification = z.infer<typeof pinVerificationSchema>;

@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -62,6 +63,7 @@ const editPunchSchema = z.object({
   type: z.enum(["IN", "OUT"]),
   datetime: z.string().min(1, "Date and time are required"),
   jobId: z.string().optional(),
+  reason: z.string().max(500).optional(),
 });
 
 type EditPunchForm = z.infer<typeof editPunchSchema>;
@@ -83,6 +85,7 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
       type: punch?.type || "IN",
       datetime: "",
       jobId: punch?.jobId ? String(punch.jobId) : "none",
+      reason: "",
     },
   });
 
@@ -97,6 +100,7 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
         type: punch.type,
         datetime: localDatetime,
         jobId: punch.jobId ? String(punch.jobId) : "none",
+        reason: "",
       });
     }
   }, [punch, form]);
@@ -115,6 +119,11 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
         updateData.jobId = parseInt(data.jobId);
       } else {
         updateData.jobId = null;
+      }
+      
+      // Include reason if provided
+      if (data.reason && data.reason.trim()) {
+        updateData.reason = data.reason.trim();
       }
 
       return await apiRequest("PUT", `/api/admin/punches/${punch.id}`, updateData);
@@ -215,6 +224,26 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
                       ))}
                     </SelectContent>
                   </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="reason"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Reason for Change (Optional)</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder="e.g., Employee forgot to clock out"
+                      className="resize-none"
+                      rows={3}
+                      {...field}
+                      data-testid="textarea-reason"
+                    />
+                  </FormControl>
                   <FormMessage />
                 </FormItem>
               )}

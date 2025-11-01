@@ -1,13 +1,14 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
-  companies, sites, jobs, employees, punches, systemSettings, activityLogs,
+  companies, sites, jobs, employees, punches, systemSettings, activityLogs, punchAuditHistory,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Job, type InsertJob,
   type Employee, type InsertEmployee,
   type Punch, type InsertPunch,
   type SystemSettings, type InsertSystemSettings,
-  type ActivityLog, type InsertActivityLog
+  type ActivityLog, type InsertActivityLog,
+  type PunchAuditHistory, type InsertPunchAuditHistory
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -60,6 +61,10 @@ export interface IStorage {
   // Activity Log operations
   getActivityLogs(companyId: number, limit?: number): Promise<ActivityLog[]>;
   createActivityLog(log: InsertActivityLog): Promise<ActivityLog>;
+  
+  // Punch Audit History operations
+  getPunchAuditHistory(punchId: number): Promise<PunchAuditHistory[]>;
+  createPunchAuditHistory(audit: InsertPunchAuditHistory): Promise<PunchAuditHistory>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -356,6 +361,23 @@ export class DatabaseStorage implements IStorage {
       .values(insertLog)
       .returning();
     return log;
+  }
+
+  // Punch Audit History operations
+  async getPunchAuditHistory(punchId: number): Promise<PunchAuditHistory[]> {
+    return await db
+      .select()
+      .from(punchAuditHistory)
+      .where(eq(punchAuditHistory.punchId, punchId))
+      .orderBy(desc(punchAuditHistory.changedAt));
+  }
+
+  async createPunchAuditHistory(insertAudit: InsertPunchAuditHistory): Promise<PunchAuditHistory> {
+    const [audit] = await db
+      .insert(punchAuditHistory)
+      .values(insertAudit)
+      .returning();
+    return audit;
   }
 }
 

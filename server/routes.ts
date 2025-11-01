@@ -629,7 +629,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { updatePunchSchema } = await import("@shared/schema");
       const validatedData = updatePunchSchema.parse(req.body);
 
-      // Get the existing punch to verify it exists
+      // Get the existing punch to verify it exists and capture original values
       const existingPunch = await storage.getPunch(punchId);
       if (!existingPunch) {
         return res.status(404).json({ message: "Punch not found" });
@@ -640,6 +640,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (validatedData.type !== undefined) updateData.type = validatedData.type;
       if (validatedData.at !== undefined) updateData.at = new Date(validatedData.at);
       if (validatedData.jobId !== undefined) updateData.jobId = validatedData.jobId;
+
+      // Create audit history record BEFORE updating
+      await storage.createPunchAuditHistory({
+        punchId,
+        changedBy: req.session.adminId!,
+        originalType: existingPunch.type,
+        originalAt: existingPunch.at,
+        originalJobId: existingPunch.jobId,
+        newType: validatedData.type ?? existingPunch.type,
+        newAt: validatedData.at ? new Date(validatedData.at) : existingPunch.at,
+        newJobId: validatedData.jobId !== undefined ? validatedData.jobId : existingPunch.jobId,
+        reason: validatedData.reason || null,
+      });
 
       // Update the punch
       const updatedPunch = await storage.updatePunch(punchId, updateData);
