@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
 import { format, subDays } from "date-fns";
 import type { Employee } from "@shared/schema";
+import { PunchListDialog } from "@/components/punch-list-dialog";
 
 interface ReportsSummary {
   totalHoursPayPeriod: number;
@@ -41,6 +42,10 @@ export default function AdminReports() {
   const [startDate, setStartDate] = useState(format(subDays(new Date(), 30), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("all");
+  
+  // State for punch list dialog
+  const [punchListOpen, setPunchListOpen] = useState(false);
+  const [viewingEmployee, setViewingEmployee] = useState<{ id: number; name: string } | null>(null);
 
   // Fetch summary statistics
   const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: ReportsSummary }>({
@@ -144,6 +149,11 @@ export default function AdminReports() {
     a.download = `daily-breakdown-${startDate}-to-${endDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleViewPunches = (employeeId: number, employeeName: string) => {
+    setViewingEmployee({ id: employeeId, name: employeeName });
+    setPunchListOpen(true);
   };
 
   return (
@@ -370,7 +380,16 @@ export default function AdminReports() {
                           <TableCell className="text-right font-mono">
                             {report.totalHours.toFixed(2)} hrs
                           </TableCell>
-                          <TableCell className="text-right">{report.punchCount}</TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
+                              onClick={() => handleViewPunches(report.employeeId, report.displayName)}
+                              data-testid={`button-view-punches-${report.employeeId}`}
+                            >
+                              {report.punchCount}
+                            </Button>
+                          </TableCell>
                         </TableRow>
                       ))}
                       <TableRow className="font-bold bg-muted/50">
@@ -443,7 +462,16 @@ export default function AdminReports() {
                           <TableCell className="text-right font-mono">
                             {report.hours.toFixed(2)} hrs
                           </TableCell>
-                          <TableCell className="text-right">{report.punchCount}</TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
+                              onClick={() => handleViewPunches(report.employeeId, report.displayName)}
+                              data-testid={`button-view-daily-punches-${report.employeeId}-${report.date}`}
+                            >
+                              {report.punchCount}
+                            </Button>
+                          </TableCell>
                         </TableRow>
                       ))}
                       <TableRow className="font-bold bg-muted/50">
@@ -463,6 +491,16 @@ export default function AdminReports() {
           </Tabs>
         </CardContent>
       </Card>
+
+      {/* Punch List Dialog */}
+      <PunchListDialog
+        employeeId={viewingEmployee?.id || null}
+        employeeName={viewingEmployee?.name || ""}
+        startDate={startDate}
+        endDate={endDate}
+        open={punchListOpen}
+        onOpenChange={setPunchListOpen}
+      />
     </div>
   );
 }
