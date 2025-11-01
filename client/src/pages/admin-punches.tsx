@@ -68,12 +68,12 @@ export default function AdminPunches() {
   const employees = employeesData?.employees || [];
 
   // Fetch jobs for display
-  const { data: jobsData } = useQuery<Job[]>({
+  const { data: jobsResponse } = useQuery<{ jobs: Job[] }>({
     queryKey: ["/api/admin/jobs"],
     enabled: !!admin,
   });
 
-  const jobs = jobsData || [];
+  const jobs = jobsResponse?.jobs || [];
 
   // Fetch punches with filter
   const { data: punchesData, isLoading } = useQuery({

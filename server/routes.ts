@@ -604,9 +604,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           limit ? parseInt(limit as string) : 100
         );
       } else {
-        // Get all punches (we'll need to add this method)
-        // For now, return empty array
-        punches = [];
+        // Get all punches for the company
+        punches = await storage.getPunchesByCompany(
+          1,  // Single-tenant: always use companyId=1
+          limit ? parseInt(limit as string) : 100
+        );
       }
 
       res.json({ punches });

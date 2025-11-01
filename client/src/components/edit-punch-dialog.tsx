@@ -70,19 +70,19 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
   const { toast } = useToast();
   
   // Fetch jobs for dropdown
-  const { data: jobsData } = useQuery<Job[]>({
+  const { data: jobsResponse } = useQuery<{ jobs: Job[] }>({
     queryKey: ["/api/admin/jobs"],
     enabled: open,
   });
 
-  const jobs = jobsData || [];
+  const jobs = jobsResponse?.jobs || [];
 
   const form = useForm<EditPunchForm>({
     resolver: zodResolver(editPunchSchema),
     defaultValues: {
       type: punch?.type || "IN",
       datetime: "",
-      jobId: punch?.jobId ? String(punch.jobId) : "",
+      jobId: punch?.jobId ? String(punch.jobId) : "none",
     },
   });
 
@@ -96,7 +96,7 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
       form.reset({
         type: punch.type,
         datetime: localDatetime,
-        jobId: punch.jobId ? String(punch.jobId) : "",
+        jobId: punch.jobId ? String(punch.jobId) : "none",
       });
     }
   }, [punch, form]);
@@ -111,7 +111,7 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
       };
       
       // Handle jobId
-      if (data.jobId && data.jobId !== "") {
+      if (data.jobId && data.jobId !== "none" && data.jobId !== "") {
         updateData.jobId = parseInt(data.jobId);
       } else {
         updateData.jobId = null;
@@ -207,7 +207,7 @@ export function EditPunchDialog({ punch, open, onOpenChange }: EditPunchDialogPr
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem value="">No job assigned</SelectItem>
+                      <SelectItem value="none">No job assigned</SelectItem>
                       {jobs.filter(j => j.active).map((job) => (
                         <SelectItem key={job.id} value={String(job.id)}>
                           {job.code ? `${job.name} (${job.code})` : job.name}
