@@ -616,6 +616,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // PUT /api/admin/punches/:id - Update a punch
+  app.put("/api/admin/punches/:id", requireAdmin, async (req, res) => {
+    try {
+      const punchId = parseInt(req.params.id);
+      if (isNaN(punchId)) {
+        return res.status(400).json({ message: "Invalid punch ID" });
+      }
+
+      const { updatePunchSchema } = await import("@shared/schema");
+      const validatedData = updatePunchSchema.parse(req.body);
+
+      // Get the existing punch to verify it exists
+      const existingPunch = await storage.getPunch(punchId);
+      if (!existingPunch) {
+        return res.status(404).json({ message: "Punch not found" });
+      }
+
+      // Build update data
+      const updateData: any = {};
+      if (validatedData.type !== undefined) updateData.type = validatedData.type;
+      if (validatedData.at !== undefined) updateData.at = new Date(validatedData.at);
+      if (validatedData.jobId !== undefined) updateData.jobId = validatedData.jobId;
+
+      // Update the punch
+      const updatedPunch = await storage.updatePunch(punchId, updateData);
+      
+      if (!updatedPunch) {
+        return res.status(404).json({ message: "Failed to update punch" });
+      }
+
+      // Log the activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "UPDATE_PUNCH",
+        entityType: "punches",
+        entityId: punchId,
+        details: `Updated punch for employee ${existingPunch.employeeId}`,
+      });
+
+      res.json({ punch: updatedPunch });
+    } catch (error: any) {
+      console.error("Update punch error:", error);
+      res.status(400).json({ message: error.message || "Failed to update punch" });
+    }
+  });
+
   // GET /api/admin/company/settings - Get company settings
   app.get("/api/admin/company/settings", requireAdmin, async (req, res) => {
     try {

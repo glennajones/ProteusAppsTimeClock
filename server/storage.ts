@@ -50,6 +50,7 @@ export interface IStorage {
   getPunchesByDateRange(companyId: number, startDate: Date, endDate: Date, employeeId?: number): Promise<Punch[]>;
   getPunchesByCompany(companyId: number, limit?: number): Promise<Punch[]>;
   createPunch(punch: InsertPunch): Promise<Punch>;
+  updatePunch(id: number, data: Partial<Punch>): Promise<Punch | undefined>;
   
   // System Settings operations
   getSystemSettings(companyId: number): Promise<SystemSettings | undefined>;
@@ -245,6 +246,15 @@ export class DatabaseStorage implements IStorage {
       .values(insertPunch)
       .returning();
     return punch;
+  }
+
+  async updatePunch(id: number, data: Partial<Punch>): Promise<Punch | undefined> {
+    const [punch] = await db
+      .update(punches)
+      .set(data)
+      .where(eq(punches.id, id))
+      .returning();
+    return punch || undefined;
   }
 
   async getPunchesByDateRange(

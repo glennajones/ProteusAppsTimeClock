@@ -230,5 +230,12 @@ export const punchRequestSchema = z.object({
   jobId: z.number().int().positive().nullable().optional(),
 });
 
+export const updatePunchSchema = z.object({
+  type: z.enum(["IN", "OUT"]).optional(),
+  at: z.string().optional(), // ISO timestamp string
+  jobId: z.number().int().positive().nullable().optional(),
+});
+
 export type PinVerification = z.infer<typeof pinVerificationSchema>;
 export type PunchRequest = z.infer<typeof punchRequestSchema>;
+export type UpdatePunch = z.infer<typeof updatePunchSchema>;
