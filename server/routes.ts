@@ -1025,6 +1025,126 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/admin/reports/daily - Get daily breakdown report
+  app.get("/api/admin/reports/daily", requireAdmin, async (req, res) => {
+    try {
+      const { startDate, endDate, employeeId } = req.query;
+      const companyId = 1; // Single-tenant
+      
+      // Validate required parameters
+      if (!startDate || !endDate) {
+        return res.status(400).json({ message: "Start date and end date are required" });
+      }
+      
+      if (typeof startDate !== "string" || typeof endDate !== "string") {
+        return res.status(400).json({ message: "Invalid parameter type" });
+      }
+      
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+        return res.status(400).json({ message: "Invalid date format" });
+      }
+      
+      if (start > end) {
+        return res.status(400).json({ message: "Start date must be before end date" });
+      }
+      
+      // Validate and parse employeeId if provided
+      let filterEmployeeId: number | undefined = undefined;
+      if (employeeId) {
+        if (typeof employeeId !== "string") {
+          return res.status(400).json({ message: "Invalid employee ID type" });
+        }
+        filterEmployeeId = parseInt(employeeId, 10);
+        if (isNaN(filterEmployeeId)) {
+          return res.status(400).json({ message: "Invalid employee ID format" });
+        }
+        
+        // Verify employee belongs to this company
+        const employee = await storage.getEmployee(filterEmployeeId);
+        if (!employee || employee.companyId !== companyId) {
+          return res.status(404).json({ message: "Employee not found" });
+        }
+      }
+      
+      // Get punches for the date range
+      const punches = await storage.getPunchesByDateRange(
+        companyId,
+        start,
+        end,
+        filterEmployeeId
+      );
+      
+      // Get all employees (or specific employee)
+      const employees = filterEmployeeId
+        ? [await storage.getEmployee(filterEmployeeId)].filter(Boolean)
+        : await storage.getEmployeesByCompany(companyId);
+      
+      // Group punches by employee and date, then calculate hours
+      const { calculateHoursFromPunches } = await import("@shared/rules");
+      const { startOfDay, endOfDay, eachDayOfInterval, format: formatDate } = await import("date-fns");
+      
+      // Generate all dates in range
+      const dateRange = eachDayOfInterval({ start, end });
+      
+      // Create daily reports
+      const dailyReports: Array<{
+        date: string;
+        employeeId: number;
+        displayName: string;
+        email: string;
+        hours: number;
+        punchCount: number;
+      }> = [];
+      
+      for (const employee of employees) {
+        if (!employee) continue;
+        
+        for (const date of dateRange) {
+          const dayStart = startOfDay(date);
+          const dayEnd = endOfDay(date);
+          
+          // Get punches for this employee on this day
+          const dayPunches = punches.filter(p => 
+            p.employeeId === employee.id &&
+            new Date(p.at) >= dayStart &&
+            new Date(p.at) <= dayEnd
+          );
+          
+          // Calculate hours (cap at end of day)
+          const hours = calculateHoursFromPunches(dayPunches, dayEnd);
+          const punchCount = dayPunches.length;
+          
+          // Only include days with activity
+          if (punchCount > 0 || hours > 0) {
+            dailyReports.push({
+              date: formatDate(date, "yyyy-MM-dd"),
+              employeeId: employee.id,
+              displayName: employee.displayName,
+              email: employee.email,
+              hours: Math.round(hours * 100) / 100,
+              punchCount,
+            });
+          }
+        }
+      }
+      
+      // Sort by date (descending) then by employee name
+      dailyReports.sort((a, b) => {
+        const dateCompare = b.date.localeCompare(a.date);
+        if (dateCompare !== 0) return dateCompare;
+        return a.displayName.localeCompare(b.displayName);
+      });
+      
+      res.json({ dailyReports });
+    } catch (error: any) {
+      console.error("Get daily reports error:", error);
+      res.status(500).json({ message: error.message || "Failed to get daily reports" });
+    }
+  });
+
   // ==================== SYSTEM SETTINGS & MONITORING ROUTES ====================
   
   // GET /api/admin/system-settings - Get system settings
