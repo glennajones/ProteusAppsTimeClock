@@ -274,6 +274,26 @@ export default function AdminReports() {
   const dailyReports = dailyData?.dailyReports || [];
   const jobReports = jobData?.jobReports || [];
 
+  // Get period type label for display
+  const periodTypeLabel = useMemo(() => {
+    switch (periodType) {
+      case "day":
+        return "Daily";
+      case "week":
+        return "Weekly";
+      case "month":
+        return "Monthly";
+      case "pay-period":
+        if (companySettings?.payPeriodType === "weekly") return "Pay Period (Weekly)";
+        if (companySettings?.payPeriodType === "bi-weekly") return "Pay Period (Bi-Weekly)";
+        if (companySettings?.payPeriodType === "semi-monthly") return "Pay Period (Semi-Monthly)";
+        if (companySettings?.payPeriodType === "monthly") return "Pay Period (Monthly)";
+        return "Pay Period";
+      default:
+        return "";
+    }
+  }, [periodType, companySettings]);
+
   // Navigation handlers
   const handlePrevious = () => {
     // Validate current selected date
@@ -648,7 +668,7 @@ export default function AdminReports() {
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Showing: {format(parseISO(startDate), "MMM d, yyyy")} - {format(parseISO(endDate), "MMM d, yyyy")}
+                  Showing: {format(parseISO(startDate), "MMM d, yyyy")} - {format(parseISO(endDate), "MMM d, yyyy")} ({periodTypeLabel})
                 </p>
               </div>
 

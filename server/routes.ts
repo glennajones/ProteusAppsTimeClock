@@ -1077,7 +1077,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const start = new Date(startDate);
+      // Set end date to end of day (23:59:59.999) to include all punches on that day
       const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
       
       if (isNaN(start.getTime()) || isNaN(end.getTime())) {
         return res.status(400).json({ message: "Invalid date format" });
@@ -1159,7 +1161,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const start = new Date(startDate);
+      // Set end date to end of day (23:59:59.999) to include all punches on that day
       const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
       
       if (isNaN(start.getTime()) || isNaN(end.getTime())) {
         return res.status(400).json({ message: "Invalid date format" });
@@ -1279,7 +1283,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const start = new Date(startDate);
+      // Set end date to end of day (23:59:59.999) to include all punches on that day
       const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
       
       if (isNaN(start.getTime()) || isNaN(end.getTime())) {
         return res.status(400).json({ message: "Invalid date format" });
