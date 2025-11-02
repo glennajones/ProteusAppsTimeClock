@@ -1546,8 +1546,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const weeklyHours = calculateHoursFromPunches(weekPunches);
       const payPeriodHours = calculateHoursFromPunches(payPeriodPunches);
       
-      // Get recent punches (last 10)
-      const recentPunches = allPunches.slice(0, 10);
+      // Return all punches from current pay period (sorted newest first for display)
+      const recentPunches = payPeriodPunches.sort((a, b) => 
+        new Date(b.at).getTime() - new Date(a.at).getTime()
+      );
       
       res.json({
         currentlyIn,
