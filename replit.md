@@ -54,9 +54,11 @@ A unified dashboard for employees to view hours, clock status, and clock in/out 
 ### Reports & Analytics
 Provides workforce insights and payroll-ready data export.
 - **Summary Dashboard**: Overview of total employees, punches today, currently clocked in, and average hours/week.
+- **Period Selector**: Intuitive time navigation with four view options (Day/Week/Pay Period/Month). Single date picker automatically calculates period ranges. Previous/Next buttons enable quick period jumping. Remembers user's preferred view via localStorage. Defaults to monthly navigation when company pay period settings aren't configured.
 - **Tabbed Reporting Interface**:
-    - **Summary Report**: Flexible date range and employee filters, showing per-employee totals. Supports CSV export.
+    - **Summary Report**: Per-employee totals for selected period. Supports CSV export.
     - **Daily Breakdown Report**: Granular day-by-day analysis by employee. Supports CSV export.
+    - **Job Breakdown Report**: Total hours by job/position for selected period. Supports CSV export.
 - **Data Integrity**: Uses shared business logic with timezone handling and range-based capping.
 
 ### Job/Shift Tracking System
