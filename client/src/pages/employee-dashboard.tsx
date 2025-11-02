@@ -18,6 +18,7 @@ type DashboardData = {
     weekly: number;
     payPeriod: number;
   };
+  hoursByJob: Record<number, number>;
   periods: {
     week: {
       start: string;
@@ -385,6 +386,51 @@ export default function EmployeeDashboardPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Hours by Job (Pay Period) */}
+        {dashboard?.jobTrackingMode !== "none" && dashboard?.hoursByJob && Object.keys(dashboard.hoursByJob).length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Briefcase className="h-5 w-5" />
+                Hours by Job (Pay Period)
+              </CardTitle>
+              <CardDescription>
+                Time worked on each job from {dashboard?.periods.payPeriod.start && new Date(dashboard.periods.payPeriod.start).toLocaleDateString()} - {dashboard?.periods.payPeriod.end && new Date(dashboard.periods.payPeriod.end).toLocaleDateString()}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {Object.entries(dashboard.hoursByJob)
+                  .sort(([, hoursA], [, hoursB]) => hoursB - hoursA) // Sort by hours descending
+                  .map(([jobIdStr, hours]) => {
+                    const jobId = Number(jobIdStr);
+                    const jobName = jobId === 0 ? "No Job" : getJobName(jobId) || `Job #${jobId}`;
+                    
+                    return (
+                      <Card key={jobId} className="bg-muted/30">
+                        <CardContent className="pt-6">
+                          <div className="flex items-center gap-3">
+                            <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                              <Briefcase className="h-5 w-5 text-primary" />
+                            </div>
+                            <div className="flex-1">
+                              <p className="text-sm font-medium text-muted-foreground mb-1">
+                                {jobName}
+                              </p>
+                              <p className="text-2xl font-bold" data-testid={`hours-job-${jobId}`}>
+                                {formatHours(hours)}
+                              </p>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Recent Punches - Grouped by Day */}
         <Card>

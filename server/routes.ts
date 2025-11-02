@@ -1552,6 +1552,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const weeklyHours = calculateHoursFromPunches(weekPunches);
       const payPeriodHours = calculateHoursFromPunches(payPeriodPunches);
       
+      // Calculate hours by job for pay period (if job tracking enabled)
+      let hoursByJob: Record<number, number> = {};
+      if (company.jobTrackingMode !== "none") {
+        // Group pay period punches by jobId
+        const punchesByJob = payPeriodPunches.reduce((acc, punch) => {
+          const jobKey = punch.jobId || 0; // 0 for "No Job"
+          if (!acc[jobKey]) {
+            acc[jobKey] = [];
+          }
+          acc[jobKey].push(punch);
+          return acc;
+        }, {} as Record<number, typeof payPeriodPunches>);
+        
+        // Calculate hours for each job
+        for (const [jobKey, jobPunches] of Object.entries(punchesByJob)) {
+          const sortedJobPunches = jobPunches.sort((a, b) => 
+            new Date(a.at).getTime() - new Date(b.at).getTime()
+          );
+          hoursByJob[Number(jobKey)] = calculateHoursFromPunches(sortedJobPunches);
+        }
+      }
+      
       // Return all punches from current pay period (sorted newest first for display)
       const recentPunches = payPeriodPunches.sort((a, b) => 
         new Date(b.at).getTime() - new Date(a.at).getTime()
@@ -1565,6 +1587,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           weekly: weeklyHours,
           payPeriod: payPeriodHours,
         },
+        hoursByJob,
         periods: {
           week: {
             start: weekRange.start.toISOString(),
