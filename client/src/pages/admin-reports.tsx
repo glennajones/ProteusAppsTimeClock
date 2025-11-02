@@ -37,6 +37,14 @@ interface DailyReport {
   punchCount: number;
 }
 
+interface JobReport {
+  jobId: number | null;
+  jobName: string;
+  jobCode: string | null;
+  totalHours: number;
+  punchCount: number;
+}
+
 export default function AdminReports() {
   const [, setLocation] = useLocation();
   
@@ -93,10 +101,30 @@ export default function AdminReports() {
     },
   });
 
+  // Fetch job breakdown reports
+  const { data: jobData, isLoading: jobLoading } = useQuery<{ jobReports: JobReport[] }>({
+    queryKey: ["/api/admin/reports/job-breakdown", startDate, endDate, selectedEmployeeId],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        startDate,
+        endDate,
+      });
+      if (selectedEmployeeId !== "all") {
+        params.append("employeeId", selectedEmployeeId);
+      }
+      const response = await fetch(`/api/admin/reports/job-breakdown?${params}`, {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Failed to fetch job breakdown");
+      return response.json();
+    },
+  });
+
   const summary = summaryData?.summary;
   const employees = employeesData?.employees || [];
   const reports = detailedData?.reports || [];
   const dailyReports = dailyData?.dailyReports || [];
+  const jobReports = jobData?.jobReports || [];
 
   const handleExportCSV = () => {
     if (reports.length === 0) return;
@@ -145,6 +173,31 @@ export default function AdminReports() {
     const a = document.createElement("a");
     a.href = url;
     a.download = `daily-breakdown-${startDate}-to-${endDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportJobCSV = () => {
+    if (jobReports.length === 0) return;
+
+    const headers = ["Job Name", "Job Code", "Total Hours", "Punch Count"];
+    const rows = jobReports.map(r => [
+      r.jobName,
+      r.jobCode || "",
+      r.totalHours.toFixed(2),
+      r.punchCount.toString(),
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map(row => row.join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `job-breakdown-${startDate}-to-${endDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -320,7 +373,7 @@ export default function AdminReports() {
 
           {/* Tabs for different report views */}
           <Tabs defaultValue="summary" className="w-full">
-            <TabsList className="grid w-full grid-cols-2" data-testid="tabs-report-type">
+            <TabsList className="grid w-full grid-cols-3" data-testid="tabs-report-type">
               <TabsTrigger value="summary" data-testid="tab-summary">
                 <BarChart3 className="h-4 w-4 mr-2" />
                 Summary
@@ -328,6 +381,10 @@ export default function AdminReports() {
               <TabsTrigger value="daily" data-testid="tab-daily">
                 <Calendar className="h-4 w-4 mr-2" />
                 Daily Breakdown
+              </TabsTrigger>
+              <TabsTrigger value="job" data-testid="tab-job">
+                <Users className="h-4 w-4 mr-2" />
+                Job Breakdown
               </TabsTrigger>
             </TabsList>
 
@@ -485,6 +542,81 @@ export default function AdminReports() {
                         </TableCell>
                         <TableCell className="text-right">
                           {dailyReports.reduce((sum, r) => sum + r.punchCount, 0)}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* Job Breakdown Tab Content */}
+            <TabsContent value="job" className="space-y-4">
+              <div className="flex justify-end">
+                <Button
+                  onClick={handleExportJobCSV}
+                  disabled={jobReports.length === 0}
+                  variant="outline"
+                  data-testid="button-export-job-csv"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  Export to CSV
+                </Button>
+              </div>
+
+              {jobLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : jobReports.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="flex justify-center">
+                    <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                      <Users className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-lg">No Data Found</p>
+                    <p className="text-muted-foreground max-w-md mx-auto">
+                      No punch records found for the selected date range and employee filter.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="border rounded-md">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Job Name</TableHead>
+                        <TableHead>Job Code</TableHead>
+                        <TableHead className="text-right">Total Hours</TableHead>
+                        <TableHead className="text-right">Punch Count</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {jobReports.map((report) => (
+                        <TableRow key={report.jobId || 0} data-testid={`row-job-${report.jobId || 0}`}>
+                          <TableCell className="font-medium">{report.jobName}</TableCell>
+                          <TableCell className="text-muted-foreground font-mono">
+                            {report.jobCode || "-"}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {report.totalHours.toFixed(2)} hrs
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {report.punchCount}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow className="font-bold bg-muted/50">
+                        <TableCell colSpan={2}>Total</TableCell>
+                        <TableCell className="text-right font-mono">
+                          {jobReports.reduce((sum, r) => sum + r.totalHours, 0).toFixed(2)} hrs
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {jobReports.reduce((sum, r) => sum + r.punchCount, 0)}
                         </TableCell>
                       </TableRow>
                     </TableBody>

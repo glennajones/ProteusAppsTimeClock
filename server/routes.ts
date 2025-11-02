@@ -1263,6 +1263,111 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // GET /api/admin/reports/job-breakdown - Get job breakdown report
+  app.get("/api/admin/reports/job-breakdown", requireAdmin, async (req, res) => {
+    try {
+      const { startDate, endDate, employeeId } = req.query;
+      const companyId = 1; // Single-tenant
+      
+      // Validate required parameters
+      if (!startDate || !endDate) {
+        return res.status(400).json({ message: "Start date and end date are required" });
+      }
+      
+      if (typeof startDate !== "string" || typeof endDate !== "string") {
+        return res.status(400).json({ message: "Invalid parameter type" });
+      }
+      
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+        return res.status(400).json({ message: "Invalid date format" });
+      }
+      
+      if (start > end) {
+        return res.status(400).json({ message: "Start date must be before end date" });
+      }
+      
+      // Validate and parse employeeId if provided
+      let filterEmployeeId: number | undefined = undefined;
+      if (employeeId) {
+        if (typeof employeeId !== "string") {
+          return res.status(400).json({ message: "Invalid employee ID type" });
+        }
+        filterEmployeeId = parseInt(employeeId, 10);
+        if (isNaN(filterEmployeeId)) {
+          return res.status(400).json({ message: "Invalid employee ID format" });
+        }
+        
+        // Verify employee belongs to this company
+        const employee = await storage.getEmployee(filterEmployeeId);
+        if (!employee || employee.companyId !== companyId) {
+          return res.status(404).json({ message: "Employee not found" });
+        }
+      }
+      
+      // Get punches for the date range
+      const punches = await storage.getPunchesByDateRange(
+        companyId,
+        start,
+        end,
+        filterEmployeeId
+      );
+      
+      // Get all jobs for the company
+      const jobs = await storage.getJobsByCompany(companyId);
+      
+      // Group punches by job and calculate hours
+      const { calculateHoursFromPunches } = await import("@shared/rules");
+      const punchesByJob = punches.reduce((acc, punch) => {
+        const jobKey = punch.jobId || 0; // 0 for "No Job"
+        if (!acc[jobKey]) {
+          acc[jobKey] = [];
+        }
+        acc[jobKey].push(punch);
+        return acc;
+      }, {} as Record<number, typeof punches>);
+      
+      // Calculate hours and create report for each job
+      const jobReports: Array<{
+        jobId: number | null;
+        jobName: string;
+        jobCode: string | null;
+        totalHours: number;
+        punchCount: number;
+      }> = [];
+      
+      for (const [jobKey, jobPunches] of Object.entries(punchesByJob)) {
+        const jobId = Number(jobKey);
+        const job = jobId === 0 ? null : jobs.find(j => j.id === jobId);
+        
+        // Sort punches chronologically for correct calculation
+        const sortedPunches = jobPunches.sort((a, b) => 
+          new Date(a.at).getTime() - new Date(b.at).getTime()
+        );
+        
+        const hours = calculateHoursFromPunches(sortedPunches, end);
+        
+        jobReports.push({
+          jobId: jobId === 0 ? null : jobId,
+          jobName: job?.name || "No Job",
+          jobCode: job?.code || null,
+          totalHours: Math.round(hours * 100) / 100,
+          punchCount: jobPunches.length,
+        });
+      }
+      
+      // Sort by hours descending
+      jobReports.sort((a, b) => b.totalHours - a.totalHours);
+      
+      res.json({ jobReports });
+    } catch (error: any) {
+      console.error("Get job breakdown error:", error);
+      res.status(500).json({ message: error.message || "Failed to get job breakdown" });
+    }
+  });
+
   // ==================== SYSTEM SETTINGS & MONITORING ROUTES ====================
   
   // GET /api/admin/system-settings - Get system settings
