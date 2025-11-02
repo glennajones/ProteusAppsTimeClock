@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar, AlertTriangle } from "lucide-react";
+import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -8,8 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useState } from "react";
-import { format, subDays } from "date-fns";
+import { useState, useEffect, useMemo } from "react";
+import { format, subDays, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, addDays, addWeeks, addMonths, subWeeks, subMonths, parseISO } from "date-fns";
 import type { Employee } from "@shared/schema";
 import { useLocation } from "wouter";
 
@@ -45,13 +45,161 @@ interface JobReport {
   punchCount: number;
 }
 
+type PeriodType = "day" | "week" | "pay-period" | "month";
+
+interface CompanySettings {
+  payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly";
+  payPeriodStartDate: string;
+  weekStartDay: number;
+}
+
+// Helper function to calculate pay period range for a specific date
+function calculatePayPeriodRange(
+  date: Date,
+  payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly",
+  payPeriodStartDateStr: string,
+  weekStartDay: number
+): { startDate: string; endDate: string } {
+  if (payPeriodType === "weekly") {
+    // For weekly, use weekStartDay (0=Sunday, 1=Monday, etc.)
+    const weekStart = startOfWeek(date, { weekStartsOn: weekStartDay as 0 | 1 | 2 | 3 | 4 | 5 | 6 });
+    const weekEnd = endOfWeek(date, { weekStartsOn: weekStartDay as 0 | 1 | 2 | 3 | 4 | 5 | 6 });
+    return {
+      startDate: format(weekStart, "yyyy-MM-dd"),
+      endDate: format(weekEnd, "yyyy-MM-dd"),
+    };
+  }
+  
+  if (payPeriodType === "bi-weekly") {
+    const anchor = parseISO(payPeriodStartDateStr);
+    const daysSinceAnchor = Math.floor((date.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24));
+    const periodNumber = Math.floor(daysSinceAnchor / 14);
+    
+    const periodStart = addDays(anchor, periodNumber * 14);
+    const periodEnd = addDays(periodStart, 13);
+    
+    return {
+      startDate: format(periodStart, "yyyy-MM-dd"),
+      endDate: format(periodEnd, "yyyy-MM-dd"),
+    };
+  }
+  
+  if (payPeriodType === "semi-monthly") {
+    const day = date.getDate();
+    if (day <= 15) {
+      return {
+        startDate: format(new Date(date.getFullYear(), date.getMonth(), 1), "yyyy-MM-dd"),
+        endDate: format(new Date(date.getFullYear(), date.getMonth(), 15), "yyyy-MM-dd"),
+      };
+    } else {
+      return {
+        startDate: format(new Date(date.getFullYear(), date.getMonth(), 16), "yyyy-MM-dd"),
+        endDate: format(endOfMonth(date), "yyyy-MM-dd"),
+      };
+    }
+  }
+  
+  // Monthly
+  return {
+    startDate: format(startOfMonth(date), "yyyy-MM-dd"),
+    endDate: format(endOfMonth(date), "yyyy-MM-dd"),
+  };
+}
+
 export default function AdminReports() {
   const [, setLocation] = useLocation();
   
-  // State for date range and employee filter
-  const [startDate, setStartDate] = useState(format(subDays(new Date(), 30), "yyyy-MM-dd"));
-  const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  // Load period type from localStorage or default to "month"
+  const [periodType, setPeriodType] = useState<PeriodType>(() => {
+    const saved = localStorage.getItem("adminReportsPeriodType");
+    return (saved as PeriodType) || "month";
+  });
+  
+  // State for selected date (the date picker value)
+  const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
+  
+  // State for employee filter
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("all");
+
+  // Save period type to localStorage
+  useEffect(() => {
+    localStorage.setItem("adminReportsPeriodType", periodType);
+  }, [periodType]);
+
+  // Fetch company settings for pay period calculations
+  const { data: companyData } = useQuery<{ company: CompanySettings }>({
+    queryKey: ["/api/admin/company/settings"],
+  });
+
+  const companySettings = companyData?.company;
+
+  // Calculate date range based on period type and selected date
+  const { startDate, endDate } = useMemo(() => {
+    // Validate selected date
+    if (!selectedDate) {
+      const today = new Date();
+      return {
+        startDate: format(startOfMonth(today), "yyyy-MM-dd"),
+        endDate: format(endOfMonth(today), "yyyy-MM-dd"),
+      };
+    }
+    
+    const date = parseISO(selectedDate);
+    
+    // Check if date is valid
+    if (isNaN(date.getTime())) {
+      const today = new Date();
+      return {
+        startDate: format(startOfMonth(today), "yyyy-MM-dd"),
+        endDate: format(endOfMonth(today), "yyyy-MM-dd"),
+      };
+    }
+    
+    switch (periodType) {
+      case "day":
+        return {
+          startDate: format(startOfDay(date), "yyyy-MM-dd"),
+          endDate: format(endOfDay(date), "yyyy-MM-dd"),
+        };
+      
+      case "week":
+        // Use Monday as week start (1)
+        const weekStart = startOfWeek(date, { weekStartsOn: 1 });
+        const weekEnd = endOfWeek(date, { weekStartsOn: 1 });
+        return {
+          startDate: format(weekStart, "yyyy-MM-dd"),
+          endDate: format(weekEnd, "yyyy-MM-dd"),
+        };
+      
+      case "month":
+        return {
+          startDate: format(startOfMonth(date), "yyyy-MM-dd"),
+          endDate: format(endOfMonth(date), "yyyy-MM-dd"),
+        };
+      
+      case "pay-period":
+        if (!companySettings) {
+          // Default to month if company settings aren't loaded yet
+          return {
+            startDate: format(startOfMonth(date), "yyyy-MM-dd"),
+            endDate: format(endOfMonth(date), "yyyy-MM-dd"),
+          };
+        }
+        
+        return calculatePayPeriodRange(
+          date,
+          companySettings.payPeriodType,
+          companySettings.payPeriodStartDate,
+          companySettings.weekStartDay
+        );
+      
+      default:
+        return {
+          startDate: format(startOfMonth(date), "yyyy-MM-dd"),
+          endDate: format(endOfMonth(date), "yyyy-MM-dd"),
+        };
+    }
+  }, [selectedDate, periodType, companySettings]);
 
   // Fetch summary statistics
   const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: ReportsSummary }>({
@@ -125,6 +273,105 @@ export default function AdminReports() {
   const reports = detailedData?.reports || [];
   const dailyReports = dailyData?.dailyReports || [];
   const jobReports = jobData?.jobReports || [];
+
+  // Navigation handlers
+  const handlePrevious = () => {
+    // Validate current selected date
+    if (!selectedDate) return;
+    const date = parseISO(selectedDate);
+    if (isNaN(date.getTime())) return;
+    
+    let newDate: Date;
+    
+    switch (periodType) {
+      case "day":
+        newDate = addDays(date, -1);
+        break;
+      case "week":
+        newDate = subWeeks(date, 1);
+        break;
+      case "month":
+        newDate = subMonths(date, 1);
+        break;
+      case "pay-period":
+        // Default to monthly if company settings aren't loaded
+        if (!companySettings) {
+          newDate = subMonths(date, 1);
+          break;
+        }
+        // Move back by the period length
+        if (companySettings.payPeriodType === "weekly") {
+          newDate = subWeeks(date, 1);
+        } else if (companySettings.payPeriodType === "bi-weekly") {
+          newDate = addDays(date, -14);
+        } else if (companySettings.payPeriodType === "semi-monthly") {
+          // Move to previous semi-monthly period
+          if (date.getDate() <= 15) {
+            // Currently in first half, move to second half of previous month
+            newDate = new Date(date.getFullYear(), date.getMonth() - 1, 16);
+          } else {
+            // Currently in second half, move to first half of same month
+            newDate = new Date(date.getFullYear(), date.getMonth(), 1);
+          }
+        } else {
+          newDate = subMonths(date, 1);
+        }
+        break;
+      default:
+        newDate = date;
+    }
+    
+    setSelectedDate(format(newDate, "yyyy-MM-dd"));
+  };
+  
+  const handleNext = () => {
+    // Validate current selected date
+    if (!selectedDate) return;
+    const date = parseISO(selectedDate);
+    if (isNaN(date.getTime())) return;
+    
+    let newDate: Date;
+    
+    switch (periodType) {
+      case "day":
+        newDate = addDays(date, 1);
+        break;
+      case "week":
+        newDate = addWeeks(date, 1);
+        break;
+      case "month":
+        newDate = addMonths(date, 1);
+        break;
+      case "pay-period":
+        // Default to monthly if company settings aren't loaded
+        if (!companySettings) {
+          newDate = addMonths(date, 1);
+          break;
+        }
+        // Move forward by the period length
+        if (companySettings.payPeriodType === "weekly") {
+          newDate = addWeeks(date, 1);
+        } else if (companySettings.payPeriodType === "bi-weekly") {
+          newDate = addDays(date, 14);
+        } else if (companySettings.payPeriodType === "semi-monthly") {
+          // Move to next semi-monthly period
+          if (date.getDate() <= 15) {
+            // Currently in first half, move to second half of same month
+            newDate = new Date(date.getFullYear(), date.getMonth(), 16);
+          } else {
+            // Currently in second half, move to first half of next month
+            newDate = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+          }
+        } else {
+          newDate = addMonths(date, 1);
+        }
+        break;
+      default:
+        newDate = date;
+    }
+    
+    setSelectedDate(format(newDate, "yyyy-MM-dd"));
+  };
 
   const handleExportCSV = () => {
     if (reports.length === 0) return;
@@ -329,45 +576,98 @@ export default function AdminReports() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Filters */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="startDate">Start Date</Label>
-              <Input
-                id="startDate"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                data-testid="input-start-date"
-              />
+          {/* Period Selector and Filters */}
+          <div className="space-y-4">
+            {/* Period Type Selector */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <Label className="text-sm font-medium">View by:</Label>
+              <div className="flex gap-1">
+                <Button
+                  variant={periodType === "day" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setPeriodType("day")}
+                  data-testid="button-period-day"
+                >
+                  Day
+                </Button>
+                <Button
+                  variant={periodType === "week" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setPeriodType("week")}
+                  data-testid="button-period-week"
+                >
+                  Week
+                </Button>
+                <Button
+                  variant={periodType === "pay-period" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setPeriodType("pay-period")}
+                  data-testid="button-period-pay-period"
+                >
+                  Pay Period
+                </Button>
+                <Button
+                  variant={periodType === "month" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setPeriodType("month")}
+                  data-testid="button-period-month"
+                >
+                  Month
+                </Button>
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="endDate">End Date</Label>
-              <Input
-                id="endDate"
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                data-testid="input-end-date"
-              />
-            </div>
+            {/* Navigation and Date Picker */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Period Navigation</Label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={handlePrevious}
+                    data-testid="button-previous-period"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <div className="flex-1">
+                    <Input
+                      type="date"
+                      value={selectedDate}
+                      onChange={(e) => setSelectedDate(e.target.value)}
+                      data-testid="input-selected-date"
+                    />
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={handleNext}
+                    data-testid="button-next-period"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Showing: {format(parseISO(startDate), "MMM d, yyyy")} - {format(parseISO(endDate), "MMM d, yyyy")}
+                </p>
+              </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="employee">Employee</Label>
-              <Select value={selectedEmployeeId} onValueChange={setSelectedEmployeeId}>
-                <SelectTrigger id="employee" data-testid="select-employee-filter">
-                  <SelectValue placeholder="All Employees" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Employees</SelectItem>
-                  {employees.map((emp) => (
-                    <SelectItem key={emp.id} value={String(emp.id)}>
-                      {emp.displayName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="space-y-2">
+                <Label htmlFor="employee">Employee Filter</Label>
+                <Select value={selectedEmployeeId} onValueChange={setSelectedEmployeeId}>
+                  <SelectTrigger id="employee" data-testid="select-employee-filter">
+                    <SelectValue placeholder="All Employees" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Employees</SelectItem>
+                    {employees.map((emp) => (
+                      <SelectItem key={emp.id} value={String(emp.id)}>
+                        {emp.displayName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
