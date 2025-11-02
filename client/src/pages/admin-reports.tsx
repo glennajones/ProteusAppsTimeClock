@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar } from "lucide-react";
+import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar, AlertTriangle } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { useLocation } from "wouter";
 
 interface ReportsSummary {
   totalHoursPayPeriod: number;
-  punchesToday: number;
+  missedPunches: number;
   clockedInCount: number;
   avgHoursPerWeek: number;
 }
@@ -199,22 +199,22 @@ export default function AdminReports() {
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Punches Today</CardDescription>
+            <CardDescription>Missed Punches</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-lg bg-green-600/10 flex items-center justify-center">
-                <Clock className="h-6 w-6 text-green-600" />
+              <div className="h-12 w-12 rounded-lg bg-amber-600/10 flex items-center justify-center">
+                <AlertTriangle className="h-6 w-6 text-amber-600" />
               </div>
               <div>
                 {summaryLoading ? (
                   <Skeleton className="h-9 w-16" />
                 ) : (
-                  <div className="text-3xl font-bold" data-testid="text-punches-today">
-                    {summary?.punchesToday ?? 0}
+                  <div className="text-3xl font-bold" data-testid="text-missed-punches">
+                    {summary?.missedPunches ?? 0}
                   </div>
                 )}
-                <p className="text-xs text-muted-foreground">Clock in/out events</p>
+                <p className="text-xs text-muted-foreground">Employees with issues</p>
               </div>
             </div>
           </CardContent>

@@ -949,18 +949,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get all active employees
       const activeEmployees = await storage.getActiveEmployees(companyId);
       
-      // Get today's punches (using company's default timezone from first site or UTC)
+      // Get company settings and timezone
       const sites = await storage.getSitesByCompany(companyId);
       const defaultTz = sites.length > 0 ? sites[0].tz : "UTC";
-      const { getTodayRange, hasOpenShift, calculateHoursFromPunches, getWeekRange, getPayPeriodRange } = await import("@shared/rules");
-      const todayRange = getTodayRange(defaultTz);
+      const { hasOpenShift, calculateHoursFromPunches, getWeekRange, getPayPeriodRange } = await import("@shared/rules");
       
-      const todayPunches = await storage.getPunchesByDateRange(
-        companyId,
-        todayRange.start,
-        todayRange.end
-      );
-      const punchesToday = todayPunches.length;
+      // Count missed punches (employees with consecutive same-type punches)
+      let missedPunchesCount = 0;
+      for (const employee of activeEmployees) {
+        const recentPunches = await storage.getPunchesByEmployee(employee.id, 100);
+        
+        // Check for consecutive same-type punches
+        for (let i = 0; i < recentPunches.length - 1; i++) {
+          if (recentPunches[i].type === recentPunches[i + 1].type) {
+            missedPunchesCount++;
+            break; // Count this employee once even if multiple missed punches
+          }
+        }
+      }
       
       // Count currently clocked in employees
       let clockedInCount = 0;
@@ -1044,7 +1050,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({
         summary: {
           totalHoursPayPeriod: Math.round(totalHoursPayPeriod * 10) / 10, // Round to 1 decimal
-          punchesToday,
+          missedPunches: missedPunchesCount,
           clockedInCount,
           avgHoursPerWeek: Math.round(avgHoursPerWeek * 100) / 100, // Round to 2 decimals
         }
