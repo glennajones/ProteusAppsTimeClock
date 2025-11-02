@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
 import type { Employee, Punch, Job, Company } from "@shared/schema";
@@ -435,35 +435,55 @@ export default function EmployeeDashboardPage() {
                       
                       {/* Punches for this day as horizontal blocks */}
                       <div className="flex flex-wrap gap-2">
-                        {punches.map((punch, punchIndex) => (
-                          <Badge
-                            key={punch.id}
-                            className={`inline-flex items-center gap-2 px-4 py-2 ${
-                              punch.type === "IN" 
-                                ? "bg-primary/10 text-primary border border-primary/20" 
-                                : "bg-destructive/10 text-destructive border border-destructive/20"
-                            } no-default-hover-elevate no-default-active-elevate`}
-                            data-testid={`punch-${dayIndex}-${punchIndex}`}
-                          >
-                            {punch.type === "IN" ? (
-                              <CheckCircle2 className="h-4 w-4" />
-                            ) : (
-                              <XCircle className="h-4 w-4" />
-                            )}
-                            <span className="font-medium text-sm">
-                              {punch.type}
-                            </span>
-                            <span className="text-sm font-semibold">
-                              {formatPunchTime(new Date(punch.at))}
-                            </span>
-                            {punch.jobId && getJobName(punch.jobId) && (
-                              <span className="flex items-center gap-1 text-xs opacity-75">
-                                <Briefcase className="h-3 w-3" />
-                                {getJobName(punch.jobId)}
-                              </span>
-                            )}
-                          </Badge>
-                        ))}
+                        {punches.map((punch, punchIndex) => {
+                          // Check if this punch has a missed punch (consecutive same type)
+                          const nextPunch = punches[punchIndex + 1];
+                          const hasMissedPunch = nextPunch && punch.type === nextPunch.type;
+                          const missedType = hasMissedPunch ? (punch.type === "IN" ? "OUT" : "IN") : null;
+                          
+                          return (
+                            <div key={punch.id} className="flex gap-2">
+                              <Badge
+                                className={`inline-flex items-center gap-2 px-4 py-2 ${
+                                  punch.type === "IN" 
+                                    ? "bg-primary/10 text-primary border border-primary/20" 
+                                    : "bg-destructive/10 text-destructive border border-destructive/20"
+                                } no-default-hover-elevate no-default-active-elevate`}
+                                data-testid={`punch-${dayIndex}-${punchIndex}`}
+                              >
+                                {punch.type === "IN" ? (
+                                  <CheckCircle2 className="h-4 w-4" />
+                                ) : (
+                                  <XCircle className="h-4 w-4" />
+                                )}
+                                <span className="font-medium text-sm">
+                                  {punch.type}
+                                </span>
+                                <span className="text-sm font-semibold">
+                                  {formatPunchTime(new Date(punch.at))}
+                                </span>
+                                {punch.jobId && getJobName(punch.jobId) && (
+                                  <span className="flex items-center gap-1 text-xs opacity-75">
+                                    <Briefcase className="h-3 w-3" />
+                                    {getJobName(punch.jobId)}
+                                  </span>
+                                )}
+                              </Badge>
+                              
+                              {hasMissedPunch && (
+                                <Badge
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-muted text-muted-foreground border border-border no-default-hover-elevate no-default-active-elevate"
+                                  data-testid={`missed-punch-${dayIndex}-${punchIndex}`}
+                                >
+                                  <AlertTriangle className="h-3.5 w-3.5" />
+                                  <span className="text-xs font-medium">
+                                    Missed {missedType}
+                                  </span>
+                                </Badge>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                     );
