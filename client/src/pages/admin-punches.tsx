@@ -289,12 +289,12 @@ export default function AdminPunches() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             {punch.type === "IN" ? (
-                              <Badge className="bg-blue-600 hover:bg-blue-700 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
+                              <Badge className="bg-primary/10 text-primary border border-primary/20 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
                                 <ArrowDown className="h-3 w-3 mr-1" />
                                 Clock In
                               </Badge>
                             ) : (
-                              <Badge className="bg-red-600 hover:bg-red-700 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
+                              <Badge className="bg-destructive/10 text-destructive border border-destructive/20 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
                                 <ArrowUp className="h-3 w-3 mr-1" />
                                 Clock Out
                               </Badge>

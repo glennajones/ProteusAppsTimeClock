@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -435,13 +436,13 @@ export default function EmployeeDashboardPage() {
                       {/* Punches for this day as horizontal blocks */}
                       <div className="flex flex-wrap gap-2">
                         {punches.map((punch, punchIndex) => (
-                          <div
+                          <Badge
                             key={punch.id}
-                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-md ${
+                            className={`inline-flex items-center gap-2 px-4 py-2 ${
                               punch.type === "IN" 
                                 ? "bg-primary/10 text-primary border border-primary/20" 
                                 : "bg-destructive/10 text-destructive border border-destructive/20"
-                            }`}
+                            } no-default-hover-elevate no-default-active-elevate`}
                             data-testid={`punch-${dayIndex}-${punchIndex}`}
                           >
                             {punch.type === "IN" ? (
@@ -461,7 +462,7 @@ export default function EmployeeDashboardPage() {
                                 {getJobName(punch.jobId)}
                               </span>
                             )}
-                          </div>
+                          </Badge>
                         ))}
                       </div>
                     </div>
