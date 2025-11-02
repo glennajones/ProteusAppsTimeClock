@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { ArrowDown, ArrowUp, Clock, Briefcase, Edit } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Briefcase, Edit, AlertTriangle } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { EditPunchDialog } from "@/components/edit-punch-dialog";
 import { useLocation } from "wouter";
@@ -154,6 +154,31 @@ export default function AdminPunches() {
     return job.code ? `${job.name} (${job.code})` : job.name;
   };
 
+  // Detect if a punch is missing the opposite type before it
+  const hasMissedPunch = (currentPunch: Punch, index: number): { missed: boolean; missedType: "IN" | "OUT" | null } => {
+    if (index === 0) return { missed: false, missedType: null };
+    
+    // Find the previous punch for the same employee
+    let prevPunchIndex = index - 1;
+    while (prevPunchIndex >= 0) {
+      const prevPunch = punches[prevPunchIndex];
+      if (prevPunch.employeeId === currentPunch.employeeId) {
+        // Found previous punch for this employee
+        if (prevPunch.type === currentPunch.type) {
+          // Same type means a punch was missed
+          const missedType = currentPunch.type === "IN" ? "OUT" : "IN";
+          return { missed: true, missedType };
+        }
+        // Different type means sequence is correct
+        return { missed: false, missedType: null };
+      }
+      prevPunchIndex--;
+    }
+    
+    // No previous punch for this employee
+    return { missed: false, missedType: null };
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -245,60 +270,76 @@ export default function AdminPunches() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {punches.map((punch: Punch) => (
-                    <TableRow 
-                      key={punch.id} 
-                      data-testid={`row-punch-${punch.id}`}
-                      className="cursor-pointer hover-elevate active-elevate-2"
-                      onClick={() => handlePunchClick(punch)}
-                    >
-                      <TableCell className="font-medium" data-testid={`text-employee-${punch.id}`}>
-                        <div className="flex items-center gap-2">
-                          <Edit className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                          {getEmployeeName(punch.employeeId)}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {punch.type === "IN" ? (
-                          <Badge className="bg-green-600 hover:bg-green-700 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
-                            <ArrowDown className="h-3 w-3 mr-1" />
-                            Clock In
-                          </Badge>
-                        ) : (
-                          <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
-                            <ArrowUp className="h-3 w-3 mr-1" />
-                            Clock Out
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell data-testid={`text-job-${punch.id}`}>
-                        {getJobName(punch.jobId) ? (
-                          <div className="flex items-center gap-2 text-sm">
-                            <Briefcase className="h-3 w-3 text-muted-foreground" />
-                            <span>{getJobName(punch.jobId)}</span>
+                  {punches.map((punch: Punch, index: number) => {
+                    const missedPunchInfo = hasMissedPunch(punch, index);
+                    
+                    return (
+                      <TableRow 
+                        key={punch.id} 
+                        data-testid={`row-punch-${punch.id}`}
+                        className="cursor-pointer hover-elevate active-elevate-2"
+                        onClick={() => handlePunchClick(punch)}
+                      >
+                        <TableCell className="font-medium" data-testid={`text-employee-${punch.id}`}>
+                          <div className="flex items-center gap-2">
+                            <Edit className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                            {getEmployeeName(punch.employeeId)}
                           </div>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell data-testid={`text-time-${punch.id}`}>
-                        <div className="flex items-center gap-2">
-                          <Clock className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-mono text-sm">
-                            {format(new Date(punch.at), "MMM d, yyyy h:mm a")}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground" data-testid={`text-location-${punch.id}`}>
-                        {punch.lat && punch.lng
-                          ? `${parseFloat(punch.lat).toFixed(4)}, ${parseFloat(punch.lng).toFixed(4)}`
-                          : "No location"}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground font-mono" data-testid={`text-device-${punch.id}`}>
-                        {punch.deviceId || "—"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            {punch.type === "IN" ? (
+                              <Badge className="bg-green-600 hover:bg-green-700 no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
+                                <ArrowDown className="h-3 w-3 mr-1" />
+                                Clock In
+                              </Badge>
+                            ) : (
+                              <Badge variant="secondary" className="no-default-hover-elevate no-default-active-elevate" data-testid={`badge-type-${punch.id}`}>
+                                <ArrowUp className="h-3 w-3 mr-1" />
+                                Clock Out
+                              </Badge>
+                            )}
+                            {missedPunchInfo.missed && (
+                              <Badge 
+                                variant="outline" 
+                                className="bg-muted text-muted-foreground border-muted-foreground/20 no-default-hover-elevate no-default-active-elevate"
+                                data-testid={`badge-missed-${punch.id}`}
+                              >
+                                <AlertTriangle className="h-3 w-3 mr-1" />
+                                Missed {missedPunchInfo.missedType}
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell data-testid={`text-job-${punch.id}`}>
+                          {getJobName(punch.jobId) ? (
+                            <div className="flex items-center gap-2 text-sm">
+                              <Briefcase className="h-3 w-3 text-muted-foreground" />
+                              <span>{getJobName(punch.jobId)}</span>
+                            </div>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell data-testid={`text-time-${punch.id}`}>
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 text-muted-foreground" />
+                            <span className="font-mono text-sm">
+                              {format(new Date(punch.at), "MMM d, yyyy h:mm a")}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground" data-testid={`text-location-${punch.id}`}>
+                          {punch.lat && punch.lng
+                            ? `${parseFloat(punch.lat).toFixed(4)}, ${parseFloat(punch.lng).toFixed(4)}`
+                            : "No location"}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground font-mono" data-testid={`text-device-${punch.id}`}>
+                          {punch.deviceId || "—"}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
