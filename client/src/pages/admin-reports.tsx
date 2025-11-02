@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
 import { format, subDays } from "date-fns";
 import type { Employee } from "@shared/schema";
-import { PunchListDialog } from "@/components/punch-list-dialog";
+import { useLocation } from "wouter";
 
 interface ReportsSummary {
   totalHoursPayPeriod: number;
@@ -38,14 +38,12 @@ interface DailyReport {
 }
 
 export default function AdminReports() {
+  const [, setLocation] = useLocation();
+  
   // State for date range and employee filter
   const [startDate, setStartDate] = useState(format(subDays(new Date(), 30), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("all");
-  
-  // State for punch list dialog
-  const [punchListOpen, setPunchListOpen] = useState(false);
-  const [viewingEmployee, setViewingEmployee] = useState<{ id: number; name: string } | null>(null);
 
   // Fetch summary statistics
   const { data: summaryData, isLoading: summaryLoading } = useQuery<{ summary: ReportsSummary }>({
@@ -151,9 +149,15 @@ export default function AdminReports() {
     URL.revokeObjectURL(url);
   };
 
-  const handleViewPunches = (employeeId: number, employeeName: string) => {
-    setViewingEmployee({ id: employeeId, name: employeeName });
-    setPunchListOpen(true);
+  const handleViewPunches = (employeeId: number, specificDate?: string) => {
+    // Navigate to punch history page with pre-filled filters
+    // If specificDate is provided (from Daily Breakdown), use it for both start and end
+    const params = new URLSearchParams({
+      employeeId: String(employeeId),
+      startDate: specificDate || startDate,
+      endDate: specificDate || endDate,
+    });
+    setLocation(`/admin/punches?${params.toString()}`);
   };
 
   return (
@@ -384,7 +388,7 @@ export default function AdminReports() {
                             <Button
                               variant="ghost"
                               className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
-                              onClick={() => handleViewPunches(report.employeeId, report.displayName)}
+                              onClick={() => handleViewPunches(report.employeeId)}
                               data-testid={`button-view-punches-${report.employeeId}`}
                             >
                               {report.punchCount}
@@ -466,7 +470,7 @@ export default function AdminReports() {
                             <Button
                               variant="ghost"
                               className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
-                              onClick={() => handleViewPunches(report.employeeId, report.displayName)}
+                              onClick={() => handleViewPunches(report.employeeId, report.date)}
                               data-testid={`button-view-daily-punches-${report.employeeId}-${report.date}`}
                             >
                               {report.punchCount}
@@ -491,16 +495,6 @@ export default function AdminReports() {
           </Tabs>
         </CardContent>
       </Card>
-
-      {/* Punch List Dialog */}
-      <PunchListDialog
-        employeeId={viewingEmployee?.id || null}
-        employeeName={viewingEmployee?.name || ""}
-        startDate={startDate}
-        endDate={endDate}
-        open={punchListOpen}
-        onOpenChange={setPunchListOpen}
-      />
     </div>
   );
 }

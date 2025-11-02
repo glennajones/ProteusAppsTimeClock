@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAdminAuth } from "@/hooks/use-admin-auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,9 +19,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { ArrowDown, ArrowUp, Clock, Briefcase, Edit } from "lucide-react";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { EditPunchDialog } from "@/components/edit-punch-dialog";
+import { useLocation } from "wouter";
 
 interface Punch {
   id: number;
@@ -48,11 +50,45 @@ interface Job {
   active: boolean;
 }
 
+// Helper to initialize state from URL params
+function getInitialFilters() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    employeeId: params.get('employeeId') || "all",
+    startDate: params.get('startDate') || format(subDays(new Date(), 30), "yyyy-MM-dd"),
+    endDate: params.get('endDate') || format(new Date(), "yyyy-MM-dd"),
+  };
+}
+
 export default function AdminPunches() {
   const { admin } = useAdminAuth();
-  const [filterEmployeeId, setFilterEmployeeId] = useState<string>("all");
+  const [location] = useLocation();
+  
+  // Initialize state from URL params
+  const initialFilters = getInitialFilters();
+  const [filterEmployeeId, setFilterEmployeeId] = useState<string>(initialFilters.employeeId);
+  const [startDate, setStartDate] = useState<string>(initialFilters.startDate);
+  const [endDate, setEndDate] = useState<string>(initialFilters.endDate);
   const [selectedPunch, setSelectedPunch] = useState<Punch | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+
+  // Update filters when URL changes (e.g., when navigating from Reports)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const employeeId = params.get('employeeId');
+    const urlStartDate = params.get('startDate');
+    const urlEndDate = params.get('endDate');
+    
+    if (employeeId) {
+      setFilterEmployeeId(employeeId);
+    }
+    if (urlStartDate) {
+      setStartDate(urlStartDate);
+    }
+    if (urlEndDate) {
+      setEndDate(urlEndDate);
+    }
+  }, [location]);
 
   const handlePunchClick = (punch: Punch) => {
     setSelectedPunch(punch);
@@ -77,11 +113,17 @@ export default function AdminPunches() {
 
   // Fetch punches with filter
   const { data: punchesData, isLoading } = useQuery({
-    queryKey: ["/api/admin/punches", filterEmployeeId],
+    queryKey: ["/api/admin/punches", filterEmployeeId, startDate, endDate],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (filterEmployeeId !== "all") {
         params.append("employeeId", filterEmployeeId);
+      }
+      if (startDate) {
+        params.append("startDate", startDate);
+      }
+      if (endDate) {
+        params.append("endDate", endDate);
       }
       params.append("limit", "100");
       
@@ -128,24 +170,46 @@ export default function AdminPunches() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Filters</CardTitle>
-          <CardDescription>Filter punch records by employee</CardDescription>
+          <CardDescription>Filter punch records by employee and date range</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="max-w-xs space-y-2">
-            <Label htmlFor="employee-filter">Employee</Label>
-            <Select value={filterEmployeeId} onValueChange={setFilterEmployeeId}>
-              <SelectTrigger id="employee-filter" data-testid="select-employee-filter">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Employees</SelectItem>
-                {employees.map((emp: Employee) => (
-                  <SelectItem key={emp.id} value={String(emp.id)}>
-                    {emp.displayName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="start-date-filter">Start Date</Label>
+              <Input
+                id="start-date-filter"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                data-testid="input-start-date-filter"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="end-date-filter">End Date</Label>
+              <Input
+                id="end-date-filter"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                data-testid="input-end-date-filter"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="employee-filter">Employee</Label>
+              <Select value={filterEmployeeId} onValueChange={setFilterEmployeeId}>
+                <SelectTrigger id="employee-filter" data-testid="select-employee-filter">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Employees</SelectItem>
+                  {employees.map((emp: Employee) => (
+                    <SelectItem key={emp.id} value={String(emp.id)}>
+                      {emp.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </CardContent>
       </Card>
