@@ -220,18 +220,24 @@ export function calculateHoursFromPunches(
     }
   }
 
-  // If still clocked in, count time until rangeEnd (for reports) or now (for live display)
+  // If still clocked in, count time until now (never count future or "past future" hours for open shifts)
   if (lastIn) {
-    const endTime = rangeEnd || new Date();
+    const now = new Date().getTime();
     const shiftStart = lastIn.getTime();
     
-    // Clamp to range window if specified
+    // For open shifts, ALWAYS cap at current time, never beyond
+    // Even if rangeEnd is specified, we only count hours actually worked (up to now)
+    const effectiveEnd = now;
+    
+    // Clamp start to range window if specified (but end is always "now" for open shifts)
     const effectiveStart = rangeStart ? Math.max(shiftStart, rangeStart.getTime()) : shiftStart;
-    const effectiveEnd = endTime.getTime();
+    
+    // If rangeEnd is specified and is before now, cap at rangeEnd instead
+    const cappedEnd = rangeEnd ? Math.min(effectiveEnd, rangeEnd.getTime()) : effectiveEnd;
     
     // Only add duration if there's overlap within the range
-    if (effectiveEnd > effectiveStart) {
-      totalMilliseconds += (effectiveEnd - effectiveStart);
+    if (cappedEnd > effectiveStart) {
+      totalMilliseconds += (cappedEnd - effectiveStart);
     }
   }
 

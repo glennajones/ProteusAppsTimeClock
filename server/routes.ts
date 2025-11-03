@@ -1120,13 +1120,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? [await storage.getEmployee(filterEmployeeId)].filter(Boolean)
         : await storage.getEmployeesByCompany(companyId);
       
-      // Calculate hours for each employee (cap open shifts at range end)
+      // Calculate hours for each employee (cap shifts at both range boundaries)
       const { calculateHoursFromPunches } = await import("@shared/rules");
       const reports = employees.map(employee => {
         if (!employee) return null;
         
         const empPunches = punches.filter(p => p.employeeId === employee.id);
-        const totalHours = calculateHoursFromPunches(empPunches, end);
+        const totalHours = calculateHoursFromPunches(empPunches, end, start);
         const punchCount = empPunches.length;
         
         return {
@@ -1235,8 +1235,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             new Date(p.at) <= dayEnd
           );
           
-          // Calculate hours (cap at end of day)
-          const hours = calculateHoursFromPunches(dayPunches, dayEnd);
+          // Calculate hours (cap shifts at both day boundaries)
+          const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
           const punchCount = dayPunches.length;
           
           // Only include days with activity
@@ -1353,7 +1353,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           new Date(a.at).getTime() - new Date(b.at).getTime()
         );
         
-        const hours = calculateHoursFromPunches(sortedPunches, end);
+        // Calculate hours (cap shifts at both range boundaries)
+        const hours = calculateHoursFromPunches(sortedPunches, end, start);
         
         jobReports.push({
           jobId: jobId === 0 ? null : jobId,
