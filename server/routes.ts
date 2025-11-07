@@ -1985,11 +1985,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get employee's punches (last 100)
       const allPunches = await storage.getPunchesByEmployee(employeeId, 100);
       
-      // Get current status
-      const currentlyIn = allPunches.length > 0 && allPunches[0].type === "IN";
+      // Get current status (use hasOpenShift to properly detect unpaired IN punches)
+      const { getTodayRange, getWeekRange, getPayPeriodRange, calculateHoursFromPunches, hasOpenShift } = await import("@shared/rules");
+      const currentlyIn = hasOpenShift(allPunches);
       
       // Calculate hours for different periods
-      const { getTodayRange, getWeekRange, getPayPeriodRange, calculateHoursFromPunches } = await import("@shared/rules");
       
       const now = new Date();
       const tz = "America/New_York"; // TODO: Use site timezone
