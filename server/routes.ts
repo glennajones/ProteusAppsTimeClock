@@ -3,12 +3,25 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import bcrypt from "bcrypt";
 import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence } from "@shared/rules";
-import { punchRequestSchema, pinVerificationSchema, type Punch } from "@shared/schema";
+import { punchRequestSchema, pinVerificationSchema, type Punch, updatePayRateSchema, activateLicenseSchema, createApiKeySchema, updateApiIntegrationPayRatesSchema } from "@shared/schema";
+import { validateLicenseKey, isFeatureEnabled } from "@shared/licensing";
+import crypto from "crypto";
 
 // Authentication middleware for admin routes
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.session.adminId) {
     return res.status(401).json({ message: "Authentication required" });
+  }
+  next();
+}
+
+// Authentication middleware for payroll admin or admin routes
+function requirePayrollAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.session.adminId) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
+  if (req.session.adminRole !== "admin" && req.session.adminRole !== "payroll_admin") {
+    return res.status(403).json({ message: "Insufficient permissions. Payroll admin access required." });
   }
   next();
 }
@@ -930,6 +943,361 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error("Delete job error:", error);
       res.status(400).json({ message: error.message || "Failed to delete job" });
+    }
+  });
+
+  // ==================== PAY RATE MANAGEMENT ROUTES (BASIC TIER) ====================
+
+  // PUT /api/admin/employees/:id/pay-rate - Update employee pay rate
+  app.put("/api/admin/employees/:id/pay-rate", requirePayrollAdmin, async (req, res) => {
+    try {
+      const employeeId = parseInt(req.params.id);
+      const { payRate, reason } = updatePayRateSchema.parse(req.body);
+      
+      // Get current employee to log old rate
+      const currentEmployee = await storage.getEmployee(employeeId);
+      if (!currentEmployee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      // Update pay rate
+      const employee = await storage.updateEmployee(employeeId, { payRate: payRate ? payRate.toString() : null });
+      
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      // Create audit trail
+      await storage.createPayRateAuditHistory({
+        companyId: 1,
+        employeeId,
+        changedBy: req.session.adminId!,
+        oldRate: currentEmployee.payRate,
+        newRate: payRate ? payRate.toString() : null,
+        reason,
+        source: "manual",
+      });
+
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "UPDATE_PAY_RATE",
+        entityType: "employees",
+        entityId: employeeId,
+        details: `Updated pay rate for ${employee.displayName}`,
+      });
+      
+      res.json({ employee });
+    } catch (error: any) {
+      console.error("Update pay rate error:", error);
+      res.status(400).json({ message: error.message || "Failed to update pay rate" });
+    }
+  });
+
+  // PUT /api/admin/jobs/:id/pay-rate - Update job default pay rate
+  app.put("/api/admin/jobs/:id/pay-rate", requirePayrollAdmin, async (req, res) => {
+    try {
+      const jobId = parseInt(req.params.id);
+      const { payRate, reason } = updatePayRateSchema.parse(req.body);
+      
+      // Get current job to log old rate
+      const currentJob = await storage.getJob(jobId);
+      if (!currentJob) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+
+      // Update default pay rate
+      const job = await storage.updateJob(jobId, { defaultPayRate: payRate ? payRate.toString() : null });
+      
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+
+      // Create audit trail
+      await storage.createPayRateAuditHistory({
+        companyId: 1,
+        jobId,
+        changedBy: req.session.adminId!,
+        oldRate: currentJob.defaultPayRate,
+        newRate: payRate ? payRate.toString() : null,
+        reason,
+        source: "manual",
+      });
+
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "UPDATE_JOB_PAY_RATE",
+        entityType: "jobs",
+        entityId: jobId,
+        details: `Updated default pay rate for job ${job.name}`,
+      });
+      
+      res.json({ job });
+    } catch (error: any) {
+      console.error("Update job pay rate error:", error);
+      res.status(400).json({ message: error.message || "Failed to update job pay rate" });
+    }
+  });
+
+  // GET /api/admin/pay-rate-history/:employeeId - Get pay rate audit history for employee
+  app.get("/api/admin/pay-rate-history/:employeeId", requirePayrollAdmin, async (req, res) => {
+    try {
+      const employeeId = parseInt(req.params.employeeId);
+      const history = await storage.getPayRateAuditHistory(1, employeeId);
+      res.json({ history });
+    } catch (error: any) {
+      console.error("Get pay rate history error:", error);
+      res.status(400).json({ message: error.message || "Failed to get pay rate history" });
+    }
+  });
+
+  // ==================== LICENSING & PREMIUM FEATURES ROUTES ====================
+
+  // GET /api/admin/features - Get all company features/licenses
+  app.get("/api/admin/features", requireAdmin, async (req, res) => {
+    try {
+      const features = await storage.getCompanyFeatures(1);
+      res.json({ features });
+    } catch (error: any) {
+      console.error("Get features error:", error);
+      res.status(400).json({ message: error.message || "Failed to get features" });
+    }
+  });
+
+  // POST /api/admin/features/activate - Activate a premium feature with license key
+  app.post("/api/admin/features/activate", requireAdmin, async (req, res) => {
+    try {
+      const { featureKey, licenseKey } = activateLicenseSchema.parse(req.body);
+      
+      // Validate license key
+      const validation = validateLicenseKey(licenseKey, featureKey as any, 1);
+      
+      if (!validation.valid) {
+        return res.status(400).json({ message: validation.error || "Invalid license key" });
+      }
+
+      // Check if feature already exists
+      const existingFeature = await storage.getCompanyFeature(1, featureKey);
+      
+      if (existingFeature) {
+        // Update existing feature
+        await storage.updateCompanyFeature(existingFeature.id, {
+          enabled: true,
+          licenseKey,
+          activatedAt: new Date(),
+          activatedBy: req.session.adminId!,
+          expiresAt: validation.expiresAt || null,
+        });
+      } else {
+        // Create new feature
+        await storage.createCompanyFeature({
+          companyId: 1,
+          featureKey,
+          enabled: true,
+          licenseKey,
+          activatedAt: new Date(),
+          activatedBy: req.session.adminId!,
+          expiresAt: validation.expiresAt || null,
+        });
+      }
+
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "ACTIVATE_FEATURE",
+        entityType: "company_features",
+        details: `Activated feature: ${featureKey}`,
+      });
+
+      res.json({ message: "Feature activated successfully", featureKey, expiresAt: validation.expiresAt });
+    } catch (error: any) {
+      console.error("Activate feature error:", error);
+      res.status(400).json({ message: error.message || "Failed to activate feature" });
+    }
+  });
+
+  // ==================== API INTEGRATION ROUTES (PREMIUM) ====================
+
+  // GET /api/admin/integration/keys - Get all API keys
+  app.get("/api/admin/integration/keys", requireAdmin, async (req, res) => {
+    try {
+      // Check if API integration feature is enabled
+      const features = await storage.getCompanyFeatures(1);
+      if (!isFeatureEnabled("api_integration", features)) {
+        return res.status(403).json({ message: "API integration feature not enabled. Please activate with a license key." });
+      }
+
+      const keys = await storage.getApiIntegrationKeys(1);
+      res.json({ keys });
+    } catch (error: any) {
+      console.error("Get API keys error:", error);
+      res.status(400).json({ message: error.message || "Failed to get API keys" });
+    }
+  });
+
+  // POST /api/admin/integration/keys - Create new API integration key
+  app.post("/api/admin/integration/keys", requireAdmin, async (req, res) => {
+    try {
+      // Check if API integration feature is enabled
+      const features = await storage.getCompanyFeatures(1);
+      if (!isFeatureEnabled("api_integration", features)) {
+        return res.status(403).json({ message: "API integration feature not enabled. Please activate with a license key." });
+      }
+
+      const { name } = createApiKeySchema.parse(req.body);
+      
+      // Generate random API key
+      const apiKey = `tk_${crypto.randomBytes(32).toString("hex")}`;
+      const keyHash = await bcrypt.hash(apiKey, 10);
+
+      const key = await storage.createApiIntegrationKey({
+        companyId: 1,
+        name,
+        keyHash,
+        createdBy: req.session.adminId!,
+        active: true,
+      });
+
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "CREATE_API_KEY",
+        entityType: "api_integration_keys",
+        entityId: key.id,
+        details: `Created API key: ${name}`,
+      });
+
+      // Return the plain key ONLY once
+      res.json({ key: { ...key, plainKey: apiKey } });
+    } catch (error: any) {
+      console.error("Create API key error:", error);
+      res.status(400).json({ message: error.message || "Failed to create API key" });
+    }
+  });
+
+  // DELETE /api/admin/integration/keys/:id - Revoke API key
+  app.delete("/api/admin/integration/keys/:id", requireAdmin, async (req, res) => {
+    try {
+      // Check if API integration feature is enabled
+      const features = await storage.getCompanyFeatures(1);
+      if (!isFeatureEnabled("api_integration", features)) {
+        return res.status(403).json({ message: "API integration feature not enabled" });
+      }
+
+      const keyId = parseInt(req.params.id);
+      const deleted = await storage.deleteApiIntegrationKey(keyId);
+
+      if (!deleted) {
+        return res.status(404).json({ message: "API key not found" });
+      }
+
+      // Log activity
+      await storage.createActivityLog({
+        companyId: 1,
+        employeeId: req.session.adminId!,
+        action: "DELETE_API_KEY",
+        entityType: "api_integration_keys",
+        entityId: keyId,
+        details: `Revoked API key`,
+      });
+
+      res.json({ message: "API key revoked successfully" });
+    } catch (error: any) {
+      console.error("Delete API key error:", error);
+      res.status(400).json({ message: error.message || "Failed to delete API key" });
+    }
+  });
+
+  // ==================== PUBLIC API INTEGRATION ENDPOINTS (PREMIUM) ====================
+
+  // PUT /api/integration/pay-rates - Bulk update pay rates via API (for HR system integration)
+  app.put("/api/integration/pay-rates", async (req, res) => {
+    try {
+      const { updates, apiKey } = updateApiIntegrationPayRatesSchema.parse(req.body);
+
+      // Validate API key
+      const keyHash = await bcrypt.hash(apiKey, 10);
+      const apiKeyRecord = await storage.getApiIntegrationKeyByHash(keyHash);
+
+      if (!apiKeyRecord) {
+        return res.status(401).json({ message: "Invalid API key" });
+      }
+
+      // Check if API integration feature is enabled
+      const features = await storage.getCompanyFeatures(apiKeyRecord.companyId);
+      if (!isFeatureEnabled("api_integration", features)) {
+        return res.status(403).json({ message: "API integration feature not enabled" });
+      }
+
+      // Update last used timestamp
+      await storage.updateApiIntegrationKey(apiKeyRecord.id, { lastUsedAt: new Date() });
+
+      // Process each update
+      const results = [];
+      for (const update of updates) {
+        try {
+          if (update.employeeId) {
+            // Update employee pay rate
+            const currentEmployee = await storage.getEmployee(update.employeeId);
+            if (!currentEmployee) {
+              results.push({ employeeId: update.employeeId, success: false, error: "Employee not found" });
+              continue;
+            }
+
+            await storage.updateEmployee(update.employeeId, { payRate: update.payRate ? update.payRate.toString() : null });
+
+            // Create audit trail
+            await storage.createPayRateAuditHistory({
+              companyId: apiKeyRecord.companyId,
+              employeeId: update.employeeId,
+              changedBy: apiKeyRecord.createdBy,
+              oldRate: currentEmployee.payRate,
+              newRate: update.payRate ? update.payRate.toString() : null,
+              source: "api_integration",
+            });
+
+            results.push({ employeeId: update.employeeId, success: true });
+          } else if (update.jobId) {
+            // Update job default pay rate
+            const currentJob = await storage.getJob(update.jobId);
+            if (!currentJob) {
+              results.push({ jobId: update.jobId, success: false, error: "Job not found" });
+              continue;
+            }
+
+            await storage.updateJob(update.jobId, { defaultPayRate: update.payRate ? update.payRate.toString() : null });
+
+            // Create audit trail
+            await storage.createPayRateAuditHistory({
+              companyId: apiKeyRecord.companyId,
+              jobId: update.jobId,
+              changedBy: apiKeyRecord.createdBy,
+              oldRate: currentJob.defaultPayRate,
+              newRate: update.payRate ? update.payRate.toString() : null,
+              source: "api_integration",
+            });
+
+            results.push({ jobId: update.jobId, success: true });
+          }
+        } catch (error: any) {
+          results.push({ 
+            employeeId: update.employeeId, 
+            jobId: update.jobId, 
+            success: false, 
+            error: error.message 
+          });
+        }
+      }
+
+      res.json({ results });
+    } catch (error: any) {
+      console.error("API integration pay rates error:", error);
+      res.status(400).json({ message: error.message || "Failed to update pay rates" });
     }
   });
 

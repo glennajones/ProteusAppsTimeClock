@@ -1,6 +1,7 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
   companies, sites, jobs, employees, punches, systemSettings, activityLogs, punchAuditHistory,
+  companyFeatures, apiIntegrationKeys, payRateAuditHistory,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Job, type InsertJob,
@@ -8,7 +9,10 @@ import {
   type Punch, type InsertPunch,
   type SystemSettings, type InsertSystemSettings,
   type ActivityLog, type InsertActivityLog,
-  type PunchAuditHistory, type InsertPunchAuditHistory
+  type PunchAuditHistory, type InsertPunchAuditHistory,
+  type CompanyFeature, type InsertCompanyFeature,
+  type ApiIntegrationKey, type InsertApiIntegrationKey,
+  type PayRateAuditHistory, type InsertPayRateAuditHistory
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -65,6 +69,23 @@ export interface IStorage {
   // Punch Audit History operations
   getPunchAuditHistory(punchId: number): Promise<PunchAuditHistory[]>;
   createPunchAuditHistory(audit: InsertPunchAuditHistory): Promise<PunchAuditHistory>;
+  
+  // Company Feature operations (licensing)
+  getCompanyFeatures(companyId: number): Promise<CompanyFeature[]>;
+  getCompanyFeature(companyId: number, featureKey: string): Promise<CompanyFeature | undefined>;
+  createCompanyFeature(feature: InsertCompanyFeature): Promise<CompanyFeature>;
+  updateCompanyFeature(id: number, data: Partial<CompanyFeature>): Promise<CompanyFeature | undefined>;
+  
+  // API Integration Key operations
+  getApiIntegrationKeys(companyId: number): Promise<ApiIntegrationKey[]>;
+  getApiIntegrationKeyByHash(keyHash: string): Promise<ApiIntegrationKey | undefined>;
+  createApiIntegrationKey(key: InsertApiIntegrationKey): Promise<ApiIntegrationKey>;
+  updateApiIntegrationKey(id: number, data: Partial<ApiIntegrationKey>): Promise<ApiIntegrationKey | undefined>;
+  deleteApiIntegrationKey(id: number): Promise<boolean>;
+  
+  // Pay Rate Audit History operations
+  getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]>;
+  createPayRateAuditHistory(audit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -375,6 +396,114 @@ export class DatabaseStorage implements IStorage {
   async createPunchAuditHistory(insertAudit: InsertPunchAuditHistory): Promise<PunchAuditHistory> {
     const [audit] = await db
       .insert(punchAuditHistory)
+      .values(insertAudit)
+      .returning();
+    return audit;
+  }
+
+  // Company Feature operations (licensing)
+  async getCompanyFeatures(companyId: number): Promise<CompanyFeature[]> {
+    return await db
+      .select()
+      .from(companyFeatures)
+      .where(eq(companyFeatures.companyId, companyId));
+  }
+
+  async getCompanyFeature(companyId: number, featureKey: string): Promise<CompanyFeature | undefined> {
+    const [feature] = await db
+      .select()
+      .from(companyFeatures)
+      .where(and(eq(companyFeatures.companyId, companyId), eq(companyFeatures.featureKey, featureKey)));
+    return feature || undefined;
+  }
+
+  async createCompanyFeature(insertFeature: InsertCompanyFeature): Promise<CompanyFeature> {
+    // Check for existing feature to prevent duplicates
+    const existing = await this.getCompanyFeature(insertFeature.companyId, insertFeature.featureKey);
+    if (existing) {
+      throw new Error(`Feature ${insertFeature.featureKey} already exists for this company`);
+    }
+    
+    const [feature] = await db
+      .insert(companyFeatures)
+      .values(insertFeature)
+      .returning();
+    return feature;
+  }
+
+  async updateCompanyFeature(id: number, data: Partial<CompanyFeature>): Promise<CompanyFeature | undefined> {
+    const [feature] = await db
+      .update(companyFeatures)
+      .set(data)
+      .where(eq(companyFeatures.id, id))
+      .returning();
+    return feature || undefined;
+  }
+
+  // API Integration Key operations
+  async getApiIntegrationKeys(companyId: number): Promise<ApiIntegrationKey[]> {
+    return await db
+      .select()
+      .from(apiIntegrationKeys)
+      .where(eq(apiIntegrationKeys.companyId, companyId))
+      .orderBy(desc(apiIntegrationKeys.createdAt));
+  }
+
+  async getApiIntegrationKeyByHash(keyHash: string): Promise<ApiIntegrationKey | undefined> {
+    const [key] = await db
+      .select()
+      .from(apiIntegrationKeys)
+      .where(and(eq(apiIntegrationKeys.keyHash, keyHash), eq(apiIntegrationKeys.active, true)));
+    return key || undefined;
+  }
+
+  async createApiIntegrationKey(insertKey: InsertApiIntegrationKey): Promise<ApiIntegrationKey> {
+    const [key] = await db
+      .insert(apiIntegrationKeys)
+      .values(insertKey)
+      .returning();
+    return key;
+  }
+
+  async updateApiIntegrationKey(id: number, data: Partial<ApiIntegrationKey>): Promise<ApiIntegrationKey | undefined> {
+    const [key] = await db
+      .update(apiIntegrationKeys)
+      .set(data)
+      .where(eq(apiIntegrationKeys.id, id))
+      .returning();
+    return key || undefined;
+  }
+
+  async deleteApiIntegrationKey(id: number): Promise<boolean> {
+    const result = await db
+      .delete(apiIntegrationKeys)
+      .where(eq(apiIntegrationKeys.id, id))
+      .returning();
+    return result.length > 0;
+  }
+
+  // Pay Rate Audit History operations
+  async getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]> {
+    let conditions = [eq(payRateAuditHistory.companyId, companyId)];
+    
+    if (employeeId !== undefined) {
+      conditions.push(eq(payRateAuditHistory.employeeId, employeeId));
+    }
+    
+    if (jobId !== undefined) {
+      conditions.push(eq(payRateAuditHistory.jobId, jobId));
+    }
+
+    return await db
+      .select()
+      .from(payRateAuditHistory)
+      .where(and(...conditions))
+      .orderBy(desc(payRateAuditHistory.changedAt));
+  }
+
+  async createPayRateAuditHistory(insertAudit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory> {
+    const [audit] = await db
+      .insert(payRateAuditHistory)
       .values(insertAudit)
       .returning();
     return audit;
