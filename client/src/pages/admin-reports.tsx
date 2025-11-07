@@ -206,6 +206,11 @@ export default function AdminReports() {
     queryKey: ["/api/admin/reports/summary"],
   });
 
+  // Fetch admin info to check role for pay rate visibility
+  const { data: adminData } = useQuery<{ admin: { id: number; role: string } }>({
+    queryKey: ["/api/admin/me"],
+  });
+
   // Fetch employees for filter dropdown
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
     queryKey: ["/api/admin/employees"],
@@ -273,6 +278,43 @@ export default function AdminReports() {
   const reports = detailedData?.reports || [];
   const dailyReports = dailyData?.dailyReports || [];
   const jobReports = jobData?.jobReports || [];
+  const admin = adminData?.admin;
+
+  // Check if current admin can view pay rates
+  const canViewPayRates = admin && (admin.role === "admin" || admin.role === "payroll_admin");
+
+  // Helper function to get employee pay rate
+  const getEmployeePayRate = (employeeId: number): number | null => {
+    const employee = employees.find(e => e.id === employeeId);
+    return employee?.payRate ? parseFloat(employee.payRate) : null;
+  };
+
+  // Helper function to calculate gross pay
+  const calculateGrossPay = (hours: number, employeeId: number): string | null => {
+    const payRate = getEmployeePayRate(employeeId);
+    if (!payRate) return null;
+    return (hours * payRate).toFixed(2);
+  };
+
+  // Helper function to calculate overtime (for weekly reports)
+  const calculateOvertimeForReport = (hours: number, employeeId: number) => {
+    const payRate = getEmployeePayRate(employeeId);
+    if (!payRate) return null;
+    
+    const regularHours = Math.min(hours, 40);
+    const overtimeHours = Math.max(hours - 40, 0);
+    const regularPay = regularHours * payRate;
+    const overtimePay = overtimeHours * payRate * 1.5;
+    const totalPay = regularPay + overtimePay;
+    
+    return {
+      regularHours,
+      overtimeHours,
+      regularPay,
+      overtimePay,
+      totalPay
+    };
+  };
 
   // Get period type label for display
   const periodTypeLabel = useMemo(() => {
@@ -750,34 +792,94 @@ export default function AdminReports() {
                         <TableHead>Employee Name</TableHead>
                         <TableHead>Email</TableHead>
                         <TableHead className="text-right">Total Hours</TableHead>
+                        {canViewPayRates && periodType === "week" && (
+                          <>
+                            <TableHead className="text-right">Regular (40h)</TableHead>
+                            <TableHead className="text-right">OT Hours</TableHead>
+                            <TableHead className="text-right">OT Pay (1.5x)</TableHead>
+                          </>
+                        )}
+                        {canViewPayRates && <TableHead className="text-right">Gross Pay</TableHead>}
                         <TableHead className="text-right">Punch Count</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {reports.map((report) => (
-                        <TableRow key={report.employeeId} data-testid={`row-report-${report.employeeId}`}>
-                          <TableCell className="font-medium">{report.displayName}</TableCell>
-                          <TableCell className="text-muted-foreground">{report.email}</TableCell>
-                          <TableCell className="text-right font-mono">
-                            {report.totalHours.toFixed(2)} hrs
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
-                              onClick={() => handleViewPunches(report.employeeId)}
-                              data-testid={`button-view-punches-${report.employeeId}`}
-                            >
-                              {report.punchCount}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {reports.map((report) => {
+                        const grossPay = canViewPayRates ? calculateGrossPay(report.totalHours, report.employeeId) : null;
+                        const overtime = canViewPayRates && periodType === "week" ? calculateOvertimeForReport(report.totalHours, report.employeeId) : null;
+                        return (
+                          <TableRow key={report.employeeId} data-testid={`row-report-${report.employeeId}`}>
+                            <TableCell className="font-medium">{report.displayName}</TableCell>
+                            <TableCell className="text-muted-foreground">{report.email}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {report.totalHours.toFixed(2)} hrs
+                            </TableCell>
+                            {canViewPayRates && periodType === "week" && overtime && (
+                              <>
+                                <TableCell className="text-right font-mono">
+                                  ${overtime.regularPay.toFixed(2)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {overtime.overtimeHours.toFixed(1)} hrs
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-primary">
+                                  ${overtime.overtimePay.toFixed(2)}
+                                </TableCell>
+                              </>
+                            )}
+                            {canViewPayRates && (
+                              <TableCell className="text-right font-mono text-primary font-semibold" data-testid={`grosspay-${report.employeeId}`}>
+                                {grossPay ? `$${grossPay}` : <span className="text-muted-foreground">No rate</span>}
+                              </TableCell>
+                            )}
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
+                                onClick={() => handleViewPunches(report.employeeId)}
+                                data-testid={`button-view-punches-${report.employeeId}`}
+                              >
+                                {report.punchCount}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                       <TableRow className="font-bold bg-muted/50">
                         <TableCell colSpan={2}>Total</TableCell>
                         <TableCell className="text-right font-mono">
                           {reports.reduce((sum, r) => sum + r.totalHours, 0).toFixed(2)} hrs
                         </TableCell>
+                        {canViewPayRates && periodType === "week" && (
+                          <>
+                            <TableCell className="text-right font-mono">
+                              ${reports.reduce((sum, r) => {
+                                const ot = calculateOvertimeForReport(r.totalHours, r.employeeId);
+                                return sum + (ot ? ot.regularPay : 0);
+                              }, 0).toFixed(2)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono">
+                              {reports.reduce((sum, r) => {
+                                const ot = calculateOvertimeForReport(r.totalHours, r.employeeId);
+                                return sum + (ot ? ot.overtimeHours : 0);
+                              }, 0).toFixed(1)} hrs
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-primary">
+                              ${reports.reduce((sum, r) => {
+                                const ot = calculateOvertimeForReport(r.totalHours, r.employeeId);
+                                return sum + (ot ? ot.overtimePay : 0);
+                              }, 0).toFixed(2)}
+                            </TableCell>
+                          </>
+                        )}
+                        {canViewPayRates && (
+                          <TableCell className="text-right font-mono text-primary font-semibold">
+                            ${reports.reduce((sum, r) => {
+                              const grossPay = calculateGrossPay(r.totalHours, r.employeeId);
+                              return sum + (grossPay ? parseFloat(grossPay) : 0);
+                            }, 0).toFixed(2)}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right">
                           {reports.reduce((sum, r) => sum + r.punchCount, 0)}
                         </TableCell>
@@ -831,35 +933,52 @@ export default function AdminReports() {
                         <TableHead>Employee Name</TableHead>
                         <TableHead>Email</TableHead>
                         <TableHead className="text-right">Hours</TableHead>
+                        {canViewPayRates && <TableHead className="text-right">Gross Pay</TableHead>}
                         <TableHead className="text-right">Punches</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {dailyReports.map((report, idx) => (
-                        <TableRow key={`${report.employeeId}-${report.date}`} data-testid={`row-daily-${idx}`}>
-                          <TableCell className="font-mono">{report.date}</TableCell>
-                          <TableCell className="font-medium">{report.displayName}</TableCell>
-                          <TableCell className="text-muted-foreground">{report.email}</TableCell>
-                          <TableCell className="text-right font-mono">
-                            {report.hours.toFixed(2)} hrs
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              variant="ghost"
-                              className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
-                              onClick={() => handleViewPunches(report.employeeId, report.date)}
-                              data-testid={`button-view-daily-punches-${report.employeeId}-${report.date}`}
-                            >
-                              {report.punchCount}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {dailyReports.map((report, idx) => {
+                        const grossPay = canViewPayRates ? calculateGrossPay(report.hours, report.employeeId) : null;
+                        return (
+                          <TableRow key={`${report.employeeId}-${report.date}`} data-testid={`row-daily-${idx}`}>
+                            <TableCell className="font-mono">{report.date}</TableCell>
+                            <TableCell className="font-medium">{report.displayName}</TableCell>
+                            <TableCell className="text-muted-foreground">{report.email}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {report.hours.toFixed(2)} hrs
+                            </TableCell>
+                            {canViewPayRates && (
+                              <TableCell className="text-right font-mono text-primary">
+                                {grossPay ? `$${grossPay}` : <span className="text-muted-foreground">No rate</span>}
+                              </TableCell>
+                            )}
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                className="h-auto p-0 text-primary hover:underline hover:bg-transparent"
+                                onClick={() => handleViewPunches(report.employeeId, report.date)}
+                                data-testid={`button-view-daily-punches-${report.employeeId}-${report.date}`}
+                              >
+                                {report.punchCount}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                       <TableRow className="font-bold bg-muted/50">
                         <TableCell colSpan={3}>Total</TableCell>
                         <TableCell className="text-right font-mono">
                           {dailyReports.reduce((sum, r) => sum + r.hours, 0).toFixed(2)} hrs
                         </TableCell>
+                        {canViewPayRates && (
+                          <TableCell className="text-right font-mono text-primary">
+                            ${dailyReports.reduce((sum, r) => {
+                              const grossPay = calculateGrossPay(r.hours, r.employeeId);
+                              return sum + (grossPay ? parseFloat(grossPay) : 0);
+                            }, 0).toFixed(2)}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right">
                           {dailyReports.reduce((sum, r) => sum + r.punchCount, 0)}
                         </TableCell>
