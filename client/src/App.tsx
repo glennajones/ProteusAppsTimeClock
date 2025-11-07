@@ -9,6 +9,7 @@ import AdminEmployees from "@/pages/admin-employees";
 import AdminPunches from "@/pages/admin-punches";
 import AdminReports from "@/pages/admin-reports";
 import AdminSettings from "@/pages/admin-settings";
+import AdminApiIntegration from "@/pages/admin-api-integration";
 import EmployeeLogin from "@/pages/employee-login";
 import EmployeeDashboard from "@/pages/employee-dashboard";
 import { AdminLayout } from "@/components/admin-layout";
@@ -40,6 +41,11 @@ function Router() {
       <Route path="/admin/settings">
         <AdminLayout>
           <AdminSettings />
+        </AdminLayout>
+      </Route>
+      <Route path="/admin/api-integration">
+        <AdminLayout>
+          <AdminApiIntegration />
         </AdminLayout>
       </Route>
       <Route component={NotFound} />

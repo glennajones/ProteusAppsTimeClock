@@ -14,18 +14,21 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAdminAuth } from "@/hooks/use-admin-auth";
 import type { Job } from "@shared/schema";
 
 const jobFormSchema = z.object({
   name: z.string().min(1, "Job name is required"),
   code: z.string().max(16).optional(),
   active: z.boolean().default(true),
+  defaultPayRate: z.string().optional(),
 });
 
 type JobFormValues = z.infer<typeof jobFormSchema>;
 
 export function JobsManagement() {
   const { toast } = useToast();
+  const { admin } = useAdminAuth();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [deletingJob, setDeletingJob] = useState<Job | null>(null);
@@ -185,6 +188,7 @@ export function JobsManagement() {
         isPending={createMutation.isPending}
         title="Create Job"
         description="Add a new job code for time tracking"
+        showPayRate={!!(admin && (admin.role === "admin" || admin.role === "payroll_admin"))}
       />
 
       {editingJob && (
@@ -196,6 +200,7 @@ export function JobsManagement() {
           title="Edit Job"
           description="Update job information"
           defaultValues={editingJob}
+          showPayRate={!!(admin && (admin.role === "admin" || admin.role === "payroll_admin"))}
         />
       )}
 
@@ -231,6 +236,7 @@ function JobFormDialog({
   title,
   description,
   defaultValues,
+  showPayRate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -239,6 +245,7 @@ function JobFormDialog({
   title: string;
   description: string;
   defaultValues?: Partial<JobFormValues>;
+  showPayRate?: boolean;
 }) {
   const form = useForm<JobFormValues>({
     resolver: zodResolver(jobFormSchema),
@@ -246,6 +253,7 @@ function JobFormDialog({
       name: defaultValues?.name || "",
       code: defaultValues?.code || "",
       active: defaultValues?.active !== undefined ? defaultValues.active : true,
+      defaultPayRate: defaultValues?.defaultPayRate || "",
     },
   });
 
@@ -305,6 +313,32 @@ function JobFormDialog({
                 </FormItem>
               )}
             />
+
+            {showPayRate && (
+              <FormField
+                control={form.control}
+                name="defaultPayRate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Default Pay Rate</FormLabel>
+                    <FormControl>
+                      <Input
+                        {...field}
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        placeholder="18.00"
+                        data-testid="input-default-pay-rate"
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Default hourly rate for employees assigned to this job
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
 
             <FormField
               control={form.control}

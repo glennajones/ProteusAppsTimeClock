@@ -380,6 +380,11 @@ export default function EmployeeDashboardPage() {
               <p className="text-3xl font-bold" data-testid="text-payperiod-hours">
                 {formatHours(dashboard?.hours.payPeriod || 0)}
               </p>
+              {employee?.payRate && (
+                <p className="text-lg font-semibold text-primary mt-2" data-testid="text-gross-pay">
+                  ${((dashboard?.hours.payPeriod || 0) * parseFloat(employee.payRate)).toFixed(2)}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground mt-1">
                 {dashboard?.periods.payPeriod.start && new Date(dashboard.periods.payPeriod.start).toLocaleDateString()} - {dashboard?.periods.payPeriod.end && new Date(dashboard.periods.payPeriod.end).toLocaleDateString()}
               </p>

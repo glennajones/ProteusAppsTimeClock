@@ -41,6 +41,7 @@ interface Employee {
   active: boolean;
   siteId?: number | null;
   faceTemplateUrl?: string | null;
+  payRate?: string | null;
 }
 
 interface Site {
@@ -63,6 +64,7 @@ export default function AdminEmployees() {
     role: "employee",
     siteId: "",
     active: true,
+    payRate: "",
   });
 
   // Fetch employees
@@ -158,6 +160,7 @@ export default function AdminEmployees() {
       role: "employee",
       siteId: "none",
       active: true,
+      payRate: "",
     });
     setEditingEmployee(null);
   };
@@ -172,6 +175,7 @@ export default function AdminEmployees() {
         role: employee.role,
         siteId: employee.siteId ? String(employee.siteId) : "none",
         active: employee.active,
+        payRate: employee.payRate || "",
       });
     } else {
       resetForm();
@@ -179,7 +183,7 @@ export default function AdminEmployees() {
     setDialogOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (editingEmployee) {
@@ -196,13 +200,55 @@ export default function AdminEmployees() {
         updateData.pin = formData.pin;
       }
       
+      // Handle pay rate if admin/payroll_admin
+      if (admin && (admin.role === "admin" || admin.role === "payroll_admin")) {
+        // Check if pay rate has changed (including clearing it)
+        const currentRate = editingEmployee.payRate || "";
+        if (formData.payRate !== currentRate) {
+          // Determine new rate value
+          let newRate: number | null = null;
+          if (formData.payRate && formData.payRate.trim()) {
+            const parsed = parseFloat(formData.payRate);
+            if (!isNaN(parsed)) {
+              newRate = parsed;
+            }
+          }
+          
+          // Call pay rate update endpoint separately for audit trail
+          try {
+            await fetch(`/api/admin/employees/${editingEmployee.id}/pay-rate`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              credentials: "include",
+              body: JSON.stringify({ payRate: newRate }),
+            });
+          } catch (error) {
+            console.error("Pay rate update error:", error);
+            toast({
+              title: "Pay Rate Update Warning",
+              description: "Employee updated but pay rate change may have failed",
+              variant: "destructive",
+            });
+          }
+        }
+      }
+      
       updateMutation.mutate({ id: editingEmployee.id, data: updateData });
     } else {
       // Create new employee (PIN required)
-      const createData = {
+      const createData: any = {
         ...formData,
         siteId: formData.siteId && formData.siteId !== "none" ? parseInt(formData.siteId) : null,
       };
+      
+      // Include pay rate for new employees if admin/payroll_admin
+      if (admin && (admin.role === "admin" || admin.role === "payroll_admin") && formData.payRate) {
+        const rate = parseFloat(formData.payRate);
+        if (!isNaN(rate)) {
+          createData.payRate = rate.toString();
+        }
+      }
+      
       createMutation.mutate(createData);
     }
   };
@@ -328,6 +374,25 @@ export default function AdminEmployees() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {admin && (admin.role === "admin" || admin.role === "payroll_admin") && (
+                <div className="space-y-2">
+                  <Label htmlFor="payRate">Hourly Pay Rate</Label>
+                  <Input
+                    id="payRate"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={formData.payRate}
+                    onChange={(e) => setFormData({ ...formData, payRate: e.target.value })}
+                    placeholder="25.00"
+                    data-testid="input-pay-rate"
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    Optional hourly rate for gross pay calculations
+                  </p>
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="active">Status *</Label>
