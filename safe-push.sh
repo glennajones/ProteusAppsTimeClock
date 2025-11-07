@@ -1,85 +1,76 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_SLUG="glennajones/ProteusAppsTimeClock"
-CLEAN_URL="https://github.com/${REPO_SLUG}.git"
+REPO_URL="https://github.com/glennajones/ProteusAppsTimeClock.git"
 
-# ---- Credentials from env (Secrets) ----
-GH_USER="${GITHUB_USERNAME:-glennajones}"
-GH_PAT="${GIT_TOKEN:-}"
-if [ -z "$GH_PAT" ]; then
-  echo "❌ Missing GIT_TOKEN secret. Add it in Replit → Tools → Secrets." >&2
-  exit 1
-fi
-AUTH_URL="https://${GH_USER}:${GH_PAT}@github.com/${REPO_SLUG}.git"
-
-# ---- Make sure no other helpers interfere ----
-git config --unset-all credential.helper >/dev/null 2>&1 || true
-rm -f ~/.git-credentials || true
-
-# ---- Repo + remote ----
+echo "🔧 Ensuring git repo..."
 [ -d .git ] || git init
-if git remote get-url origin >/dev/null 2>&1; then
-  git remote set-url origin "$CLEAN_URL"
-else
-  git remote add origin "$CLEAN_URL"
-fi
 
-# Identity (safe defaults if not set)
+# Safer defaults (won't overwrite if set already)
 git config user.name  >/dev/null 2>&1 || git config user.name "Replit User"
 git config user.email >/dev/null 2>&1 || git config user.email "replit@example.com"
 
-# Ensure at least one local commit
-if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
-  git add -A
-  git commit -m "Initial import from Replit (TimeClockKit) $(date +"%Y-%m-%d %H:%M")"
+# Cache HTTPS credentials so prompts don’t nuke the shell
+git config credential.helper store
+
+echo "🔗 Checking 'origin' remote..."
+if git remote get-url origin >/dev/null 2>&1; then
+  CUR="$(git remote get-url origin)"
+  if [ "$CUR" != "$REPO_URL" ]; then
+    git remote set-url origin "$REPO_URL"
+  fi
+else
+  git remote add origin "$REPO_URL"
 fi
 
-# Fetch (ok if repo empty)
+echo "📥 Fetching remote refs..."
 git fetch origin --prune --tags || true
 
-# Detect if remote has any branches
-HAS_REMOTE_HEADS="$(git ls-remote --heads origin | wc -l | tr -d " ")"
-
-if [ "$HAS_REMOTE_HEADS" = "0" ]; then
-  echo "📦 Remote empty — pushing to main…"
-  git branch -M main
-  git push -u "$AUTH_URL" main   # <- token inline
-  git remote set-url origin "$CLEAN_URL"
-  echo "✅ Bootstrapped main: https://github.com/${REPO_SLUG}"
-  exit 0
-fi
-
-# Remote has branches — create feature branch from remote default
-REMOTE_HEAD=$(git ls-remote --symref origin HEAD 2>/dev/null | awk -F"/" "/^ref:/ {print \$NF}")
+REMOTE_HEAD=$(git ls-remote --symref origin HEAD 2>/dev/null | awk -F'/' '/^ref:/ {print $NF}')
 BASE_BRANCH="${REMOTE_HEAD:-main}"
+echo "🧭 Base branch: ${BASE_BRANCH}"
+
 STAMP=$(date +"%Y%m%d-%H%M")
-SLUG="${1:-my-change}"
-BRANCH="feature-${STAMP}-${SLUG}"
+SHORTHEAD=$(git rev-parse --short HEAD 2>/dev/null || echo "new")
+WHO="${USER:-replit}"
+NEW_BRANCH="feature-${STAMP}-${WHO}-${SHORTHEAD}"
+
+if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+  echo "🆕 Initial commit..."
+  git add -A
+  git commit -m "Initial import from Replit (TimeClockKit) ${STAMP}"
+fi
 
 if git rev-parse --verify "origin/${BASE_BRANCH}" >/dev/null 2>&1; then
-  git checkout -B "$BRANCH" "origin/${BASE_BRANCH}"
+  echo "🌿 Creating ${NEW_BRANCH} from origin/${BASE_BRANCH}"
+  git checkout -B "${NEW_BRANCH}" "origin/${BASE_BRANCH}"
 else
-  git checkout -B "$BRANCH"
+  echo "🌿 Creating ${NEW_BRANCH} from current HEAD"
+  git checkout -B "${NEW_BRANCH}"
 fi
 
-# Stage & commit if needed
-git add -A || true
+echo "📝 Staging all changes..."
+git add -A
 if ! git diff --cached --quiet; then
-  git commit -m "feat: ${SLUG}" --no-verify || true
+  git commit -m "Sync TimeClockKit from Replit on ${STAMP} [auto]"
+else
+  echo "  - No changes to commit."
 fi
 
-# Rebase for clean history; fallback merge
 if git rev-parse --verify "origin/${BASE_BRANCH}" >/dev/null 2>&1; then
+  echo "♻️ Rebasing onto origin/${BASE_BRANCH}…"
   if ! git rebase "origin/${BASE_BRANCH}"; then
+    echo "⚠️ Rebase conflict; merging instead."
     git rebase --abort || true
-    git merge --no-edit "origin/${BASE_BRANCH}" || true
+    git merge --no-edit "origin/${BASE_BRANCH}"
   fi
 fi
 
-echo "🚀 Pushing ${BRANCH}…"
-git push -u "$AUTH_URL" "$BRANCH"   # <- token inline
-git remote set-url origin "$CLEAN_URL"
+echo "🚀 Pushing ${NEW_BRANCH} to GitHub…"
+git push -u origin "${NEW_BRANCH}"
 
+ENC_BRANCH=$(printf %s "${NEW_BRANCH}" | sed 's#/#%2F#g')
+echo ""
 echo "✅ Done"
-echo "🔗 PR: https://github.com/${REPO_SLUG}/compare/${BASE_BRANCH}...${BRANCH}?expand=1"
+echo "Branch: ${NEW_BRANCH}"
+echo "Open PR: https://github.com/glennajones/ProteusAppsTimeClock/compare/${BASE_BRANCH}...${ENC_BRANCH}"
