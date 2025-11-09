@@ -1,5 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { 
   Clock, 
@@ -31,6 +32,9 @@ export default function EmployeeHelpPage() {
           <p className="text-muted-foreground mt-2">
             Everything you need to know about using TimeClock Kit
           </p>
+          <Badge variant="secondary" className="mt-3" data-testid="badge-last-updated">
+            Last Updated: November 9, 2025
+          </Badge>
         </div>
 
         {/* Quick Start vs Full Guide Tabs */}
