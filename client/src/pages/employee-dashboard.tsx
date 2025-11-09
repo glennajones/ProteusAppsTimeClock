@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle } from "lucide-react";
+import { Link } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
 import type { Employee, Punch, Job, Company } from "@shared/schema";
@@ -218,15 +219,26 @@ export default function EmployeeDashboardPage() {
             </h1>
             <p className="text-muted-foreground">Employee Dashboard</p>
           </div>
-          <Button
-            variant="ghost"
-            onClick={() => logoutMutation.mutate()}
-            disabled={logoutMutation.isPending}
-            data-testid="button-logout"
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link href="/employee/help">
+              <Button
+                variant="ghost"
+                data-testid="button-help"
+              >
+                <HelpCircle className="mr-2 h-4 w-4" />
+                Help
+              </Button>
+            </Link>
+            <Button
+              variant="ghost"
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              data-testid="button-logout"
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Logout
+            </Button>
+          </div>
         </div>
 
         {/* Current Status & Clock In/Out */}
