@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle, FileText, Briefcase } from "lucide-react";
+import { Building2, MapPin, Settings, Loader2, Activity, Database, Clock, AlertCircle, CheckCircle, FileText, Briefcase, Key, Shield } from "lucide-react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { SitesManagement } from "@/components/sites-management";
 import { JobsManagement } from "@/components/jobs-management";
 import type { Company, SystemSettings } from "@shared/schema";
+import { useState } from "react";
 
 // Company settings form schema
 const companySettingsSchema = z.object({
@@ -598,6 +599,154 @@ function SystemSettingsTab() {
   );
 }
 
+function LicensingTab() {
+  const { toast } = useToast();
+  const [licenseKey, setLicenseKey] = useState("");
+
+  const { data: features, isLoading } = useQuery<{ features: Array<{ id: number; featureName: string; licenseKey: string; activatedAt: string }> }>({
+    queryKey: ["/api/admin/features"],
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: async (key: string) => {
+      return await apiRequest("POST", "/api/admin/features/activate", { licenseKey: key });
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/features"] });
+      setLicenseKey("");
+      toast({
+        title: "License Activated",
+        description: `Successfully activated: ${data.featureName}`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Activation Failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleActivate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (licenseKey.trim()) {
+      activateMutation.mutate(licenseKey.trim());
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Shield className="h-5 w-5" />
+            <CardTitle>Premium Features</CardTitle>
+          </div>
+          <CardDescription>
+            Activate premium features by entering your license key
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <form onSubmit={handleActivate} className="space-y-4">
+            <div className="space-y-2">
+              <label htmlFor="licenseKey" className="text-sm font-medium">
+                License Key
+              </label>
+              <div className="flex gap-2">
+                <Input
+                  id="licenseKey"
+                  type="text"
+                  value={licenseKey}
+                  onChange={(e) => setLicenseKey(e.target.value)}
+                  placeholder="Enter your license key"
+                  disabled={activateMutation.isPending}
+                  data-testid="input-license-key"
+                />
+                <Button
+                  type="submit"
+                  disabled={!licenseKey.trim() || activateMutation.isPending}
+                  data-testid="button-activate-license"
+                >
+                  {activateMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Activate
+                </Button>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Enter the license key provided by your vendor to unlock premium features
+              </p>
+            </div>
+          </form>
+
+          <div className="space-y-4">
+            <h3 className="text-sm font-medium">Active Features</h3>
+            {isLoading ? (
+              <div className="flex justify-center py-4">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : !features || features.features.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground border rounded-lg" data-testid="no-features">
+                <Key className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>No premium features activated</p>
+                <p className="text-sm">Enter a license key above to unlock premium capabilities</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {features.features.map((feature) => (
+                  <div
+                    key={feature.id}
+                    className="flex items-center justify-between p-4 border rounded-lg"
+                    data-testid={`feature-${feature.id}`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
+                        <span className="font-medium" data-testid={`text-feature-name-${feature.id}`}>
+                          {feature.featureName}
+                        </span>
+                      </div>
+                      <p className="text-sm text-muted-foreground mt-1" data-testid={`text-activated-${feature.id}`}>
+                        Activated on {new Date(feature.activatedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <Badge variant="outline" data-testid={`badge-active-${feature.id}`}>
+                      Active
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Available Premium Features</CardTitle>
+          <CardDescription>
+            Enhance your TimeClock Kit with these premium capabilities
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-4">
+            <div className="border rounded-lg p-4">
+              <h3 className="font-medium">API Integration</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Connect external HR and payroll systems via secure REST API endpoints with webhook support
+              </p>
+              <ul className="text-sm text-muted-foreground mt-2 space-y-1">
+                <li>• Generate API keys for external system access</li>
+                <li>• Configure webhooks for real-time event notifications</li>
+                <li>• Comprehensive API documentation and testing tools</li>
+              </ul>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export default function AdminSettings() {
   return (
     <div className="space-y-6">
@@ -626,6 +775,10 @@ export default function AdminSettings() {
             <Briefcase className="h-4 w-4 mr-2" />
             Jobs
           </TabsTrigger>
+          <TabsTrigger value="licensing" data-testid="tab-licensing">
+            <Shield className="h-4 w-4 mr-2" />
+            Licensing
+          </TabsTrigger>
           <TabsTrigger value="system" data-testid="tab-system">
             <Settings className="h-4 w-4 mr-2" />
             System Settings
@@ -645,6 +798,11 @@ export default function AdminSettings() {
         {/* Jobs Tab */}
         <TabsContent value="jobs">
           <JobsManagement />
+        </TabsContent>
+
+        {/* Licensing Tab */}
+        <TabsContent value="licensing">
+          <LicensingTab />
         </TabsContent>
 
         {/* System Settings Tab */}

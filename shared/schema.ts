@@ -38,6 +38,7 @@ export const jobs = pgTable("jobs", {
   name: varchar("name", { length: 128 }).notNull(),
   code: varchar("code", { length: 16 }),
   active: boolean("active").default(true).notNull(),
+  defaultPayRate: numeric("default_pay_rate", { precision: 10, scale: 2 }),
 });
 
 // Employees table
@@ -51,6 +52,7 @@ export const employees = pgTable("employees", {
   faceTemplateUrl: varchar("face_template_url", { length: 512 }),
   role: varchar("role", { length: 16 }).$type<"employee" | "admin" | "payroll_admin">().notNull().default("employee"),
   active: boolean("active").default(true).notNull(),
+  payRate: numeric("pay_rate", { precision: 10, scale: 2 }),
 });
 
 // Punches table
@@ -110,6 +112,49 @@ export const punchAuditHistory = pgTable("punch_audit_history", {
   reason: varchar("reason", { length: 500 }),
 });
 
+// Company Features table (licensing and premium features)
+export const companyFeatures = pgTable("company_features", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  featureKey: varchar("feature_key", { length: 64 }).notNull(),
+  enabled: boolean("enabled").default(false).notNull(),
+  licenseKey: varchar("license_key", { length: 128 }),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  activatedBy: integer("activated_by").references(() => employees.id),
+}, (table) => ({
+  uniqueCompanyFeature: { 
+    columns: [table.companyId, table.featureKey],
+    name: "company_features_company_id_feature_key_unique"
+  }
+}));
+
+// API Integration Keys table (for premium HR system integrations)
+export const apiIntegrationKeys = pgTable("api_integration_keys", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  name: varchar("name", { length: 128 }).notNull(),
+  keyHash: varchar("key_hash", { length: 128 }).notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  createdBy: integer("created_by").notNull().references(() => employees.id),
+  active: boolean("active").default(true).notNull(),
+});
+
+// Pay Rate Audit History table (track pay rate changes)
+export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  employeeId: integer("employee_id").references(() => employees.id),
+  jobId: integer("job_id").references(() => jobs.id),
+  changedBy: integer("changed_by").notNull().references(() => employees.id),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  oldRate: numeric("old_rate", { precision: 10, scale: 2 }),
+  newRate: numeric("new_rate", { precision: 10, scale: 2 }),
+  reason: varchar("reason", { length: 500 }),
+  source: varchar("source", { length: 32 }).$type<"manual" | "api_integration">().notNull().default("manual"),
+});
+
 // Relations
 export const companiesRelations = relations(companies, ({ many, one }) => ({
   sites: many(sites),
@@ -117,6 +162,9 @@ export const companiesRelations = relations(companies, ({ many, one }) => ({
   employees: many(employees),
   systemSettings: one(systemSettings),
   activityLogs: many(activityLogs),
+  companyFeatures: many(companyFeatures),
+  apiIntegrationKeys: many(apiIntegrationKeys),
+  payRateAuditHistory: many(payRateAuditHistory),
 }));
 
 export const sitesRelations = relations(sites, ({ one, many }) => ({
@@ -134,6 +182,7 @@ export const jobsRelations = relations(jobs, ({ one, many }) => ({
     references: [companies.id],
   }),
   punches: many(punches),
+  payRateAuditHistory: many(payRateAuditHistory),
 }));
 
 export const employeesRelations = relations(employees, ({ one, many }) => ({
@@ -146,6 +195,7 @@ export const employeesRelations = relations(employees, ({ one, many }) => ({
     references: [sites.id],
   }),
   punches: many(punches),
+  payRateAuditHistory: many(payRateAuditHistory),
 }));
 
 export const punchesRelations = relations(punches, ({ one, many }) => ({
@@ -201,6 +251,47 @@ export const activityLogsRelations = relations(activityLogs, ({ one }) => ({
   }),
 }));
 
+export const companyFeaturesRelations = relations(companyFeatures, ({ one }) => ({
+  company: one(companies, {
+    fields: [companyFeatures.companyId],
+    references: [companies.id],
+  }),
+  activatedByEmployee: one(employees, {
+    fields: [companyFeatures.activatedBy],
+    references: [employees.id],
+  }),
+}));
+
+export const apiIntegrationKeysRelations = relations(apiIntegrationKeys, ({ one }) => ({
+  company: one(companies, {
+    fields: [apiIntegrationKeys.companyId],
+    references: [companies.id],
+  }),
+  createdByEmployee: one(employees, {
+    fields: [apiIntegrationKeys.createdBy],
+    references: [employees.id],
+  }),
+}));
+
+export const payRateAuditHistoryRelations = relations(payRateAuditHistory, ({ one }) => ({
+  company: one(companies, {
+    fields: [payRateAuditHistory.companyId],
+    references: [companies.id],
+  }),
+  employee: one(employees, {
+    fields: [payRateAuditHistory.employeeId],
+    references: [employees.id],
+  }),
+  job: one(jobs, {
+    fields: [payRateAuditHistory.jobId],
+    references: [jobs.id],
+  }),
+  changedByEmployee: one(employees, {
+    fields: [payRateAuditHistory.changedBy],
+    references: [employees.id],
+  }),
+}));
+
 // Insert schemas
 export const insertCompanySchema = createInsertSchema(companies).omit({
   id: true,
@@ -236,6 +327,20 @@ export const insertPunchAuditHistorySchema = createInsertSchema(punchAuditHistor
   changedAt: true,
 });
 
+export const insertCompanyFeatureSchema = createInsertSchema(companyFeatures).omit({
+  id: true,
+});
+
+export const insertApiIntegrationKeySchema = createInsertSchema(apiIntegrationKeys).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertPayRateAuditHistorySchema = createInsertSchema(payRateAuditHistory).omit({
+  id: true,
+  changedAt: true,
+});
+
 // Types
 export type Company = typeof companies.$inferSelect;
 export type InsertCompany = z.infer<typeof insertCompanySchema>;
@@ -260,6 +365,15 @@ export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
 
 export type PunchAuditHistory = typeof punchAuditHistory.$inferSelect;
 export type InsertPunchAuditHistory = z.infer<typeof insertPunchAuditHistorySchema>;
+
+export type CompanyFeature = typeof companyFeatures.$inferSelect;
+export type InsertCompanyFeature = z.infer<typeof insertCompanyFeatureSchema>;
+
+export type ApiIntegrationKey = typeof apiIntegrationKeys.$inferSelect;
+export type InsertApiIntegrationKey = z.infer<typeof insertApiIntegrationKeySchema>;
+
+export type PayRateAuditHistory = typeof payRateAuditHistory.$inferSelect;
+export type InsertPayRateAuditHistory = z.infer<typeof insertPayRateAuditHistorySchema>;
 
 // Additional schemas for API operations
 export const pinVerificationSchema = z.object({
@@ -286,6 +400,33 @@ export const updatePunchSchema = z.object({
   reason: z.string().max(500).optional(), // Optional reason for the change
 });
 
+export const updatePayRateSchema = z.object({
+  payRate: z.number().nullable(),
+  reason: z.string().max(500).optional(),
+});
+
+export const activateLicenseSchema = z.object({
+  featureKey: z.string(),
+  licenseKey: z.string(),
+});
+
+export const createApiKeySchema = z.object({
+  name: z.string().min(1).max(128),
+});
+
+export const updateApiIntegrationPayRatesSchema = z.object({
+  updates: z.array(z.object({
+    employeeId: z.number().int().positive().optional(),
+    jobId: z.number().int().positive().optional(),
+    payRate: z.number().nullable(),
+  })),
+  apiKey: z.string(),
+});
+
 export type PinVerification = z.infer<typeof pinVerificationSchema>;
 export type PunchRequest = z.infer<typeof punchRequestSchema>;
 export type UpdatePunch = z.infer<typeof updatePunchSchema>;
+export type UpdatePayRate = z.infer<typeof updatePayRateSchema>;
+export type ActivateLicense = z.infer<typeof activateLicenseSchema>;
+export type CreateApiKey = z.infer<typeof createApiKeySchema>;
+export type UpdateApiIntegrationPayRates = z.infer<typeof updateApiIntegrationPayRatesSchema>;
