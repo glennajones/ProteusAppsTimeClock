@@ -1,4 +1,4 @@
-import { Users, Clock, BarChart3, Settings, LogOut, KeyRound, UserCircle } from "lucide-react";
+import { Users, Clock, BarChart3, Settings, LogOut, KeyRound, UserCircle, Plug, HelpCircle } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -36,9 +36,19 @@ export function AdminSidebar() {
       icon: BarChart3,
     },
     {
+      title: "API Integration",
+      url: "/admin/api-integration",
+      icon: Plug,
+    },
+    {
       title: "Settings",
       url: "/admin/settings",
       icon: Settings,
+    },
+    {
+      title: "Help Guide",
+      url: "/admin/help",
+      icon: HelpCircle,
     },
   ];
 

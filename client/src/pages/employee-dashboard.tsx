@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle } from "lucide-react";
+import { Link } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
 import type { Employee, Punch, Job, Company } from "@shared/schema";
@@ -76,6 +77,29 @@ export default function EmployeeDashboardPage() {
     const job = jobs.find((j) => j.id === jobId);
     if (!job) return `Job #${jobId}`;
     return job.code ? `${job.name} (${job.code})` : job.name;
+  };
+
+  // Overtime calculation helpers (overtime = hours > 40 per week at 1.5x rate)
+  const calculateOvertime = (weeklyHours: number, payRate: number | null) => {
+    const regularHours = Math.min(weeklyHours, 40);
+    const overtimeHours = Math.max(weeklyHours - 40, 0);
+    
+    if (!payRate) {
+      return { regularHours, overtimeHours, regularPay: null, overtimePay: null, totalPay: null };
+    }
+    
+    const rate = parseFloat(payRate.toString());
+    const regularPay = regularHours * rate;
+    const overtimePay = overtimeHours * rate * 1.5;
+    const totalPay = regularPay + overtimePay;
+    
+    return {
+      regularHours,
+      overtimeHours,
+      regularPay,
+      overtimePay,
+      totalPay
+    };
   };
 
   // Job switching mutation (Option B: job_switching mode)
@@ -195,15 +219,26 @@ export default function EmployeeDashboardPage() {
             </h1>
             <p className="text-muted-foreground">Employee Dashboard</p>
           </div>
-          <Button
-            variant="ghost"
-            onClick={() => logoutMutation.mutate()}
-            disabled={logoutMutation.isPending}
-            data-testid="button-logout"
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link href="/employee/help">
+              <Button
+                variant="ghost"
+                data-testid="button-help"
+              >
+                <HelpCircle className="mr-2 h-4 w-4" />
+                Help
+              </Button>
+            </Link>
+            <Button
+              variant="ghost"
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              data-testid="button-logout"
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Logout
+            </Button>
+          </div>
         </div>
 
         {/* Current Status & Clock In/Out */}
@@ -350,7 +385,7 @@ export default function EmployeeDashboardPage() {
             </CardContent>
           </Card>
 
-          {/* Weekly Hours */}
+          {/* Weekly Hours (with Overtime) */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -362,13 +397,41 @@ export default function EmployeeDashboardPage() {
               <p className="text-3xl font-bold" data-testid="text-weekly-hours">
                 {formatHours(dashboard?.hours.weekly || 0)}
               </p>
+              {employee?.payRate && (() => {
+                const overtime = calculateOvertime(dashboard?.hours.weekly || 0, parseFloat(employee.payRate));
+                return (
+                  <>
+                    {overtime.overtimeHours > 0 && (
+                      <div className="mt-2 space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">Regular (40h):</span>
+                          <span className="font-mono">${overtime.regularPay?.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-muted-foreground">Overtime ({overtime.overtimeHours.toFixed(1)}h @ 1.5x):</span>
+                          <span className="font-mono text-primary">${overtime.overtimePay?.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm font-semibold border-t pt-1">
+                          <span>Total:</span>
+                          <span className="text-primary">${overtime.totalPay?.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    )}
+                    {overtime.overtimeHours === 0 && overtime.regularPay !== null && (
+                      <p className="text-lg font-semibold text-primary mt-2">
+                        ${overtime.regularPay.toFixed(2)}
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
               <p className="text-xs text-muted-foreground mt-1">
                 {dashboard?.periods.week.start && new Date(dashboard.periods.week.start).toLocaleDateString()} - {dashboard?.periods.week.end && new Date(dashboard.periods.week.end).toLocaleDateString()}
               </p>
             </CardContent>
           </Card>
 
-          {/* Pay Period Hours */}
+          {/* Pay Period Hours (with Overtime if weekly) */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -380,6 +443,46 @@ export default function EmployeeDashboardPage() {
               <p className="text-3xl font-bold" data-testid="text-payperiod-hours">
                 {formatHours(dashboard?.hours.payPeriod || 0)}
               </p>
+              {employee?.payRate && (() => {
+                const isWeeklyPeriod = dashboard?.periods.payPeriod.type === "weekly";
+                
+                if (isWeeklyPeriod) {
+                  // For weekly pay periods, show overtime breakdown
+                  const overtime = calculateOvertime(dashboard?.hours.payPeriod || 0, parseFloat(employee.payRate));
+                  return (
+                    <>
+                      {overtime.overtimeHours > 0 && (
+                        <div className="mt-2 space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-muted-foreground">Regular (40h):</span>
+                            <span className="font-mono">${overtime.regularPay?.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between text-xs">
+                            <span className="text-muted-foreground">Overtime ({overtime.overtimeHours.toFixed(1)}h @ 1.5x):</span>
+                            <span className="font-mono text-primary">${overtime.overtimePay?.toFixed(2)}</span>
+                          </div>
+                          <div className="flex justify-between text-sm font-semibold border-t pt-1">
+                            <span>Total:</span>
+                            <span className="text-primary" data-testid="text-gross-pay">${overtime.totalPay?.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      )}
+                      {overtime.overtimeHours === 0 && overtime.regularPay !== null && (
+                        <p className="text-lg font-semibold text-primary mt-2" data-testid="text-gross-pay">
+                          ${overtime.regularPay.toFixed(2)}
+                        </p>
+                      )}
+                    </>
+                  );
+                } else {
+                  // For non-weekly periods, show simple gross pay
+                  return (
+                    <p className="text-lg font-semibold text-primary mt-2" data-testid="text-gross-pay">
+                      ${((dashboard?.hours.payPeriod || 0) * parseFloat(employee.payRate)).toFixed(2)}
+                    </p>
+                  );
+                }
+              })()}
               <p className="text-xs text-muted-foreground mt-1">
                 {dashboard?.periods.payPeriod.start && new Date(dashboard.periods.payPeriod.start).toLocaleDateString()} - {dashboard?.periods.payPeriod.end && new Date(dashboard.periods.payPeriod.end).toLocaleDateString()}
               </p>
