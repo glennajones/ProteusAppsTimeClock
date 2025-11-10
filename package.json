@@ -3,6 +3,28 @@
   "version": "1.0.0",
   "type": "module",
   "license": "MIT",
+  "private": false,
+  "files": [
+    "shared",
+    "server", 
+    "client",
+    "components.json",
+    "tailwind.config.ts",
+    "postcss.config.js",
+    "vite.config.ts",
+    "tsconfig.json"
+  ],
+  "exports": {
+    "./shared": "./shared/index.ts",
+    "./shared/schema": "./shared/schema.ts",
+    "./shared/rules": "./shared/rules.ts",
+    "./shared/licensing": "./shared/licensing.ts",
+    "./server": "./server/exports.ts",
+    "./client": "./client/src/timeclock-exports.ts",
+    "./config/tailwind": "./tailwind.config.ts",
+    "./config/components": "./components.json",
+    "./vite.config": "./vite.config.ts"
+  },
   "scripts": {
     "dev": "NODE_ENV=development tsx server/index.ts",
     "build": "vite build && esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
