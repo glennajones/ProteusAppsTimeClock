@@ -2086,6 +2086,109 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(400).json({ message: error.message || "Failed to fetch dashboard data" });
     }
   });
+
+  // GET /api/employee/history - Get employee historical timesheet data
+  app.get("/api/employee/history", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+      
+      // Get query parameters
+      const periodType = (req.query.periodType as string) || "week";
+      const selectedDate = req.query.selectedDate as string;
+      
+      // Get employee
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      
+      // Get company for pay period settings
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      const { getWeekRange, getPayPeriodRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const tz = "America/New_York"; // TODO: Use site timezone
+      
+      // Parse selected date or use current date
+      const baseDate = selectedDate ? new Date(selectedDate) : new Date();
+      
+      let startDate: Date;
+      let endDate: Date;
+      
+      if (periodType === "week") {
+        const weekRange = getWeekRange(company.weekStartDay, tz, baseDate);
+        startDate = weekRange.start;
+        endDate = weekRange.end;
+      } else if (periodType === "pay-period") {
+        const payPeriodRange = getPayPeriodRange(
+          company.payPeriodType,
+          new Date(company.payPeriodStartDate),
+          company.weekStartDay,
+          tz,
+          baseDate
+        );
+        startDate = payPeriodRange.start;
+        endDate = payPeriodRange.end;
+      } else {
+        // Default to week
+        const weekRange = getWeekRange(company.weekStartDay, tz, baseDate);
+        startDate = weekRange.start;
+        endDate = weekRange.end;
+      }
+      
+      // Get punches for the date range (use companyId=1 for single-tenant)
+      const allPunches = await storage.getPunchesByDateRange(1, startDate, endDate, employeeId);
+      
+      // Sort chronologically for calculation
+      const sortedPunches = [...allPunches].sort((a, b) => 
+        new Date(a.at).getTime() - new Date(b.at).getTime()
+      );
+      
+      // Calculate total hours
+      const totalHours = calculateHoursFromPunches(sortedPunches);
+      
+      // Calculate hours by job
+      let hoursByJob: Record<number, number> = {};
+      if (company.jobTrackingMode !== "none") {
+        const punchesByJob = sortedPunches.reduce((acc, punch) => {
+          const jobKey = punch.jobId || 0;
+          if (!acc[jobKey]) acc[jobKey] = [];
+          acc[jobKey].push(punch);
+          return acc;
+        }, {} as Record<number, typeof sortedPunches>);
+        
+        for (const [jobKey, jobPunches] of Object.entries(punchesByJob)) {
+          const sorted = jobPunches.sort((a, b) => 
+            new Date(a.at).getTime() - new Date(b.at).getTime()
+          );
+          hoursByJob[Number(jobKey)] = calculateHoursFromPunches(sorted);
+        }
+      }
+      
+      // Return punches sorted newest first for display
+      const punches = [...allPunches].sort((a, b) => 
+        new Date(b.at).getTime() - new Date(a.at).getTime()
+      );
+      
+      res.json({
+        periodType,
+        period: {
+          start: startDate.toISOString(),
+          end: endDate.toISOString(),
+          payPeriodType: company.payPeriodType,
+        },
+        totalHours,
+        hoursByJob,
+        punches,
+        jobTrackingMode: company.jobTrackingMode,
+      });
+    } catch (error: any) {
+      console.error("History fetch error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch history" });
+    }
+  });
   
   // POST /api/employee/punch - Clock in/out from employee portal
   app.post("/api/employee/punch", requireEmployee, async (req, res) => {

@@ -5,7 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle, ChevronLeft, ChevronRight, History } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { format, addDays, subDays, addWeeks, subWeeks } from "date-fns";
 import { Link } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
@@ -34,9 +36,26 @@ type DashboardData = {
   recentPunches: Punch[];
 };
 
+type HistoryData = {
+  periodType: string;
+  period: {
+    start: string;
+    end: string;
+    payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly";
+  };
+  totalHours: number;
+  hoursByJob: Record<number, number>;
+  punches: Punch[];
+  jobTrackingMode: "none" | "select_at_punch" | "job_switching";
+};
+
 export default function EmployeeDashboardPage() {
   const { toast } = useToast();
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
+  
+  // History navigation state
+  const [historyPeriodType, setHistoryPeriodType] = useState<"week" | "pay-period">("week");
+  const [historySelectedDate, setHistorySelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
 
   // Fetch current employee
   const { data: employeeData, isLoading: isLoadingEmployee, error: employeeError } = useQuery<{ employee: Employee }>({
@@ -63,6 +82,46 @@ export default function EmployeeDashboardPage() {
     },
     enabled: !!employeeData?.employee?.siteId && dashboard?.jobTrackingMode !== "none",
   });
+
+  // Fetch history data for period navigation
+  const { data: historyData, isLoading: isLoadingHistory } = useQuery<HistoryData>({
+    queryKey: ["/api/employee/history", historyPeriodType, historySelectedDate],
+    queryFn: async () => {
+      const response = await fetch(`/api/employee/history?periodType=${historyPeriodType}&selectedDate=${historySelectedDate}`);
+      if (!response.ok) throw new Error("Failed to fetch history");
+      return response.json();
+    },
+    retry: false,
+  });
+
+  // History navigation functions
+  const navigatePeriod = (direction: "prev" | "next") => {
+    const currentDate = new Date(historySelectedDate);
+    let newDate: Date;
+    
+    if (historyPeriodType === "week") {
+      newDate = direction === "prev" ? subWeeks(currentDate, 1) : addWeeks(currentDate, 1);
+    } else {
+      // For pay periods, move by appropriate amount based on pay period type
+      const payPeriodType = historyData?.period?.payPeriodType || "bi-weekly";
+      if (payPeriodType === "weekly") {
+        newDate = direction === "prev" ? subWeeks(currentDate, 1) : addWeeks(currentDate, 1);
+      } else if (payPeriodType === "bi-weekly") {
+        newDate = direction === "prev" ? subDays(currentDate, 14) : addDays(currentDate, 14);
+      } else if (payPeriodType === "semi-monthly") {
+        newDate = direction === "prev" ? subDays(currentDate, 15) : addDays(currentDate, 15);
+      } else {
+        // Monthly - move by 30 days approximately
+        newDate = direction === "prev" ? subDays(currentDate, 30) : addDays(currentDate, 30);
+      }
+    }
+    
+    setHistorySelectedDate(format(newDate, "yyyy-MM-dd"));
+  };
+
+  const goToCurrentPeriod = () => {
+    setHistorySelectedDate(format(new Date(), "yyyy-MM-dd"));
+  };
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -642,6 +701,178 @@ export default function EmployeeDashboardPage() {
             ) : (
               <p className="text-center text-muted-foreground py-8">
                 No punches recorded yet
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Timesheet History with Period Navigation */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <History className="h-5 w-5" />
+              Timesheet History
+            </CardTitle>
+            <CardDescription>View your hours for previous weeks or pay periods</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {/* Period Type Toggle and Navigation */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
+              <Tabs value={historyPeriodType} onValueChange={(v) => setHistoryPeriodType(v as "week" | "pay-period")}>
+                <TabsList>
+                  <TabsTrigger value="week" data-testid="tab-week">Week</TabsTrigger>
+                  <TabsTrigger value="pay-period" data-testid="tab-pay-period">Pay Period</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => navigatePeriod("prev")}
+                  data-testid="button-prev-period"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                
+                <div className="px-4 py-2 text-sm font-medium min-w-[200px] text-center" data-testid="text-period-range">
+                  {historyData?.period ? (
+                    <>
+                      {new Date(historyData.period.start).toLocaleDateString()} - {new Date(historyData.period.end).toLocaleDateString()}
+                    </>
+                  ) : (
+                    "Loading..."
+                  )}
+                </div>
+                
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => navigatePeriod("next")}
+                  data-testid="button-next-period"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+                
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={goToCurrentPeriod}
+                  data-testid="button-current-period"
+                >
+                  Today
+                </Button>
+              </div>
+            </div>
+            
+            {/* Total Hours for Selected Period */}
+            <div className="mb-6 p-4 rounded-lg bg-muted/50">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Total Hours</span>
+                <span className="text-2xl font-bold" data-testid="text-history-total-hours">
+                  {isLoadingHistory ? "..." : formatHours(historyData?.totalHours || 0)}
+                </span>
+              </div>
+            </div>
+            
+            {/* Hours by Job for Selected Period (if job tracking enabled) */}
+            {historyData?.jobTrackingMode !== "none" && historyData?.hoursByJob && Object.keys(historyData.hoursByJob).length > 0 && (
+              <div className="mb-6">
+                <h4 className="text-sm font-medium mb-3">Hours by Job</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {Object.entries(historyData.hoursByJob)
+                    .sort(([, hoursA], [, hoursB]) => hoursB - hoursA)
+                    .map(([jobIdStr, hours]) => {
+                      const jobId = Number(jobIdStr);
+                      const jobName = jobId === 0 ? "No Job" : getJobName(jobId) || `Job #${jobId}`;
+                      return (
+                        <div key={jobId} className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
+                          <span className="text-sm text-muted-foreground truncate">{jobName}</span>
+                          <span className="font-semibold" data-testid={`history-hours-job-${jobId}`}>{formatHours(hours)}</span>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+            
+            {/* Punches for Selected Period */}
+            {isLoadingHistory ? (
+              <div className="text-center py-8 text-muted-foreground">Loading...</div>
+            ) : historyData?.punches && historyData.punches.length > 0 ? (
+              <div className="space-y-4">
+                <h4 className="text-sm font-medium">Punch Details</h4>
+                {(() => {
+                  // Group punches by day
+                  const punchesByDay = historyData.punches.reduce((acc, punch) => {
+                    const punchDate = new Date(punch.at);
+                    const dateKey = punchDate.toLocaleDateString('en-US', { 
+                      weekday: 'short', 
+                      month: 'short', 
+                      day: 'numeric',
+                      year: 'numeric'
+                    });
+                    
+                    if (!acc[dateKey]) {
+                      acc[dateKey] = [];
+                    }
+                    acc[dateKey].push(punch);
+                    return acc;
+                  }, {} as Record<string, typeof historyData.punches>);
+
+                  return Object.entries(punchesByDay).map(([date, punches], dayIndex) => {
+                    const sortedPunches = [...punches].sort((a, b) => 
+                      new Date(a.at).getTime() - new Date(b.at).getTime()
+                    );
+                    const dailyTotal = calculateHoursFromPunches(sortedPunches);
+                    
+                    return (
+                      <div key={date} className="space-y-2">
+                        <div className="flex items-center gap-3">
+                          <Calendar className="h-4 w-4 text-muted-foreground" />
+                          <h5 className="font-medium text-sm text-muted-foreground">
+                            {date}
+                          </h5>
+                          <span className="text-sm font-semibold text-muted-foreground">
+                            • {formatHours(dailyTotal)}
+                          </span>
+                        </div>
+                        
+                        <div className="flex flex-wrap gap-2 pl-7">
+                          {sortedPunches.map((punch, punchIndex) => (
+                            <Badge
+                              key={punch.id}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${
+                                punch.type === "IN" 
+                                  ? "bg-primary/10 text-primary border border-primary/20" 
+                                  : "bg-destructive/10 text-destructive border border-destructive/20"
+                              } no-default-hover-elevate no-default-active-elevate`}
+                              data-testid={`history-punch-${dayIndex}-${punchIndex}`}
+                            >
+                              {punch.type === "IN" ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <XCircle className="h-3 w-3" />
+                              )}
+                              <span className="text-xs font-medium">
+                                {punch.type} {formatPunchTime(new Date(punch.at))}
+                              </span>
+                              {punch.jobId && getJobName(punch.jobId) && (
+                                <span className="text-xs opacity-75">
+                                  ({getJobName(punch.jobId)})
+                                </span>
+                              )}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            ) : (
+              <p className="text-center text-muted-foreground py-8">
+                No punches recorded for this period
               </p>
             )}
           </CardContent>

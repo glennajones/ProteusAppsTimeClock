@@ -273,11 +273,12 @@ export function getTodayRange(tz: string): { start: Date; end: Date } {
 }
 
 /**
- * Get start and end of current week based on weekStartDay
+ * Get start and end of a week based on weekStartDay
  * Uses timezone-aware date calculation
+ * @param baseDate - Optional date to calculate week range for (defaults to current date)
  */
-export function getWeekRange(weekStartDay: number, tz: string): { start: Date; end: Date } {
-  const now = new Date();
+export function getWeekRange(weekStartDay: number, tz: string, baseDate?: Date): { start: Date; end: Date } {
+  const now = baseDate || new Date();
   
   // Get current date in the specified timezone
   const formatter = new Intl.DateTimeFormat("en-US", {
@@ -319,19 +320,21 @@ export function getWeekRange(weekStartDay: number, tz: string): { start: Date; e
 }
 
 /**
- * Get start and end of current pay period
+ * Get start and end of a pay period
  * Uses timezone-aware date calculation
+ * @param baseDate - Optional date to calculate pay period for (defaults to current date)
  */
 export function getPayPeriodRange(
   payPeriodType: "weekly" | "bi-weekly" | "semi-monthly" | "monthly",
   payPeriodStartDate: Date,
   weekStartDay: number,
-  tz: string
+  tz: string,
+  baseDate?: Date
 ): { start: Date; end: Date } {
-  const now = new Date();
+  const now = baseDate || new Date();
   
   if (payPeriodType === "weekly") {
-    return getWeekRange(weekStartDay, tz);
+    return getWeekRange(weekStartDay, tz, baseDate);
   }
   
   // Get current date in the specified timezone
