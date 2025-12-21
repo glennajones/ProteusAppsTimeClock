@@ -853,7 +853,7 @@ export default function KioskPage() {
                 {[0, 1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="h-14 w-14 rounded-lg border-2 flex items-center justify-center bg-card"
+                    className="h-14 w-14 rounded-lg border flex items-center justify-center bg-background"
                   >
                     {pin[i] ? (
                       <div className="h-3 w-3 rounded-full bg-foreground" />
