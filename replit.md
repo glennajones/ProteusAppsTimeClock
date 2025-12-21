@@ -73,10 +73,15 @@ Outbound event emission to EPOCH connector system for time/labor data synchroniz
 - **Event Types**: TIME_PUNCH_IN, TIME_PUNCH_OUT, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
 - **Event Schema**: EPOCH-compliant structure with eventId, eventType, occurredAt, tenantId, sourceSystem, payload, schemaVersion
 - **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.
-- **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attempts, lastError)
+- **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attemptCount, nextAttemptAt, lastError)
 - **Configuration**: Uses environment variables `EPOCH_API_URL` and `EPOCH_API_KEY` for API connectivity
-- **Retry Mechanism**: `retryPendingEvents()` function available for scheduled retry of failed events
-- **Implementation**: `server/event-emitter.ts` contains `emitPunchEvent()`, `emitJobSwitchEvent()`, `emitPunchEditedEvent()` helpers
+- **Async Retry System**:
+    - Background worker runs every 60 seconds
+    - Exponential backoff: nextAttemptAt = now + (attemptCount^2) minutes
+    - MAX_ATTEMPTS = 10 before permanent failure
+    - Status transitions: pending → delivered (success) or failed (after 10 attempts)
+    - Events with nextAttemptAt <= now are eligible for retry
+- **Implementation**: `server/event-emitter.ts` contains `emitPunchEvent()`, `emitJobSwitchEvent()`, `emitPunchEditedEvent()`, `startRetryWorker()`, `retryPendingEvents()` helpers
 
 ## External Dependencies
 
