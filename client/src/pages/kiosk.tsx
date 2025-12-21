@@ -872,7 +872,7 @@ export default function KioskPage() {
                   key={num}
                   variant="outline"
                   size="lg"
-                  className="h-16 text-2xl font-semibold hover-elevate active-elevate-2"
+                  className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                   onClick={() => handleNumberClick(num)}
                   disabled={verifyPinMutation.isPending}
                   data-testid={`button-pin-${num}`}
@@ -884,7 +884,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 hover-elevate active-elevate-2"
+                className="h-16 hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={handleClear}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-clear"
@@ -895,7 +895,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 text-2xl font-semibold hover-elevate active-elevate-2"
+                className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={() => handleNumberClick("0")}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-pin-0"
@@ -906,7 +906,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 hover-elevate active-elevate-2"
+                className="h-16 hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={handleBackspace}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-backspace"
