@@ -68,6 +68,16 @@ Three configurable modes for tracking time spent on different tasks or projects,
 - **Job Switching**: Employees can switch jobs while clocked in, automatically creating OUT/IN punch pairs.
 - **Implementation**: Jobs table with `company_id`, optional `job_id` in punches table. Admin interface for job management. Kiosk and portal adapt based on `jobTrackingMode`.
 
+### EPOCH Event Emission (External Integration)
+Outbound event emission to EPOCH connector system for time/labor data synchronization with external workforce management systems.
+- **Event Types**: TIME_PUNCH_IN, TIME_PUNCH_OUT, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
+- **Event Schema**: EPOCH-compliant structure with eventId, eventType, occurredAt, tenantId, sourceSystem, payload, schemaVersion
+- **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.
+- **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attempts, lastError)
+- **Configuration**: Uses environment variables `EPOCH_API_URL` and `EPOCH_API_KEY` for API connectivity
+- **Retry Mechanism**: `retryPendingEvents()` function available for scheduled retry of failed events
+- **Implementation**: `server/event-emitter.ts` contains `emitPunchEvent()`, `emitJobSwitchEvent()`, `emitPunchEditedEvent()` helpers
+
 ## External Dependencies
 
 ### Database Service
