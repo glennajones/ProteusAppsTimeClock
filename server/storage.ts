@@ -16,7 +16,7 @@ import {
   type OutboundEvent, type InsertOutboundEvent
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, gte, lte } from "drizzle-orm";
+import { eq, and, desc, gte, lte, lt } from "drizzle-orm";
 
 export interface IStorage {
   // Company operations
@@ -88,9 +88,9 @@ export interface IStorage {
   getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]>;
   createPayRateAuditHistory(audit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory>;
   
-  // Outbound Event operations (for EPOCH connector)
+  // Outbound Event operations (for EPOCH connector with async retry)
   createOutboundEvent(event: InsertOutboundEvent): Promise<OutboundEvent>;
-  getPendingOutboundEvents(limit?: number): Promise<OutboundEvent[]>;
+  getRetryableOutboundEvents(limit?: number): Promise<OutboundEvent[]>;
   updateOutboundEvent(id: number, data: Partial<OutboundEvent>): Promise<OutboundEvent | undefined>;
 }
 
@@ -515,7 +515,7 @@ export class DatabaseStorage implements IStorage {
     return audit;
   }
 
-  // Outbound Event operations (for EPOCH connector)
+  // Outbound Event operations (for EPOCH connector with async retry)
   async createOutboundEvent(insertEvent: InsertOutboundEvent): Promise<OutboundEvent> {
     const [event] = await db
       .insert(outboundEvents)
@@ -524,12 +524,18 @@ export class DatabaseStorage implements IStorage {
     return event;
   }
 
-  async getPendingOutboundEvents(limit: number = 100): Promise<OutboundEvent[]> {
+  async getRetryableOutboundEvents(limit: number = 100): Promise<OutboundEvent[]> {
+    const now = new Date();
     return await db
       .select()
       .from(outboundEvents)
-      .where(eq(outboundEvents.status, "pending"))
-      .orderBy(outboundEvents.createdAt)
+      .where(
+        and(
+          eq(outboundEvents.status, "pending"),
+          lte(outboundEvents.nextAttemptAt, now)
+        )
+      )
+      .orderBy(outboundEvents.nextAttemptAt)
       .limit(limit);
   }
 

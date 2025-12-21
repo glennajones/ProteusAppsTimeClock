@@ -155,7 +155,7 @@ export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
   source: varchar("source", { length: 32 }).$type<"manual" | "api_integration">().notNull().default("manual"),
 });
 
-// Outbound Events table (for EPOCH connector event emission)
+// Outbound Events table (for EPOCH connector event emission with async retry)
 export const outboundEvents = pgTable("outbound_events", {
   id: serial("id").primaryKey(),
   eventId: varchar("event_id", { length: 64 }).notNull(), // UUID
@@ -165,9 +165,12 @@ export const outboundEvents = pgTable("outbound_events", {
   sourceSystem: varchar("source_system", { length: 32 }).notNull().default("time_clock"),
   payload: varchar("payload", { length: 4000 }).notNull(), // JSON stringified payload
   schemaVersion: integer("schema_version").notNull().default(1),
-  status: varchar("status", { length: 16 }).$type<"pending" | "sent" | "failed">().notNull().default("pending"),
-  attempts: integer("attempts").notNull().default(0),
+  targetUrl: varchar("target_url", { length: 500 }), // EPOCH API URL
+  headers: varchar("headers", { length: 1000 }), // JSON stringified headers
+  status: varchar("status", { length: 16 }).$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+  attemptCount: integer("attempt_count").notNull().default(0),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
   lastError: varchar("last_error", { length: 500 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
 });

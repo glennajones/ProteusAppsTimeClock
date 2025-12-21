@@ -8,6 +8,9 @@ export type TimeClockEventType =
   | "TIME_JOB_SWITCH" 
   | "TIME_PUNCH_EDITED";
 
+const MAX_ATTEMPTS = 10;
+const RETRY_INTERVAL_MS = 60 * 1000; // 60 seconds
+
 interface BaseEventPayload {
   employeeId: number;
   employeeExternalId?: string | null;
@@ -56,35 +59,58 @@ interface TimeClockEvent {
   schemaVersion: number;
 }
 
-async function sendToEpoch(event: TimeClockEvent): Promise<boolean> {
-  const epochApiUrl = process.env.EPOCH_API_URL;
+function calculateBackoffMinutes(attemptCount: number): number {
+  return attemptCount * attemptCount; // attemptCount^2 minutes
+}
+
+function calculateNextAttemptAt(attemptCount: number): Date {
+  const backoffMinutes = calculateBackoffMinutes(attemptCount);
+  const nextAttempt = new Date();
+  nextAttempt.setMinutes(nextAttempt.getMinutes() + backoffMinutes);
+  return nextAttempt;
+}
+
+async function sendToEpoch(
+  event: TimeClockEvent, 
+  targetUrl?: string, 
+  headers?: Record<string, string>
+): Promise<{ success: boolean; error?: string }> {
+  const epochApiUrl = targetUrl || process.env.EPOCH_API_URL;
   const epochApiKey = process.env.EPOCH_API_KEY;
 
-  if (!epochApiUrl || !epochApiKey) {
-    console.log("[EventEmitter] EPOCH not configured, skipping delivery");
-    return false;
+  if (!epochApiUrl) {
+    return { success: false, error: "EPOCH_API_URL not configured" };
   }
+
+  if (!epochApiKey) {
+    return { success: false, error: "EPOCH_API_KEY not configured" };
+  }
+
+  const requestHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Authorization": `Bearer ${epochApiKey}`,
+    ...headers,
+  };
 
   try {
     const response = await fetch(`${epochApiUrl}/events`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${epochApiKey}`,
-      },
+      headers: requestHeaders,
       body: JSON.stringify(event),
     });
 
     if (response.ok) {
       console.log(`[EventEmitter] Event ${event.eventId} delivered to EPOCH`);
-      return true;
+      return { success: true };
     } else {
-      console.error(`[EventEmitter] EPOCH returned ${response.status}: ${await response.text()}`);
-      return false;
+      const errorText = await response.text();
+      console.error(`[EventEmitter] EPOCH returned ${response.status}: ${errorText}`);
+      return { success: false, error: `HTTP ${response.status}: ${errorText}` };
     }
   } catch (error) {
-    console.error("[EventEmitter] Failed to deliver to EPOCH:", error);
-    return false;
+    const errorMessage = error instanceof Error ? error.message : "Unknown error";
+    console.error("[EventEmitter] Failed to deliver to EPOCH:", errorMessage);
+    return { success: false, error: errorMessage };
   }
 }
 
@@ -95,6 +121,7 @@ export async function emitTimeClockEvent(
 ): Promise<void> {
   const eventId = randomUUID();
   const occurredAt = new Date();
+  const epochApiUrl = process.env.EPOCH_API_URL;
 
   const event: TimeClockEvent = {
     eventId,
@@ -106,20 +133,37 @@ export async function emitTimeClockEvent(
     schemaVersion: 1,
   };
 
-  const delivered = await sendToEpoch(event);
+  // Attempt immediate delivery
+  const result = await sendToEpoch(event);
 
-  if (!delivered) {
-    await storage.createOutboundEvent({
-      eventId,
-      eventType,
-      occurredAt,
-      tenantId,
-      sourceSystem: "time_clock",
-      payload: JSON.stringify(payload),
-      schemaVersion: 1,
-      status: "pending",
-      attempts: 0,
-    });
+  if (!result.success) {
+    // Persist for retry with exponential backoff
+    const attemptCount = 1;
+    const nextAttemptAt = calculateNextAttemptAt(attemptCount);
+    
+    console.log(`[EventEmitter] Enqueueing event ${eventId} for retry at ${nextAttemptAt.toISOString()}`);
+    
+    try {
+      await storage.createOutboundEvent({
+        eventId,
+        eventType,
+        occurredAt,
+        tenantId,
+        sourceSystem: "time_clock",
+        payload: JSON.stringify(payload),
+        schemaVersion: 1,
+        targetUrl: epochApiUrl || null,
+        headers: null,
+        status: "pending",
+        attemptCount,
+        lastAttemptAt: new Date(),
+        nextAttemptAt,
+        lastError: result.error || null,
+      });
+    } catch (error) {
+      // Never throw - just log the error
+      console.error("[EventEmitter] Failed to persist event for retry:", error);
+    }
   }
 }
 
@@ -189,13 +233,15 @@ export async function emitPunchEditedEvent(
   await emitTimeClockEvent("TIME_PUNCH_EDITED", employee.companyId, payload);
 }
 
-export async function retryPendingEvents(): Promise<{ processed: number; failed: number }> {
-  const pendingEvents = await storage.getPendingOutboundEvents(50);
+export async function retryPendingEvents(): Promise<{ processed: number; delivered: number; failed: number }> {
+  const pendingEvents = await storage.getRetryableOutboundEvents(50);
   let processed = 0;
+  let delivered = 0;
   let failed = 0;
 
   for (const event of pendingEvents) {
-    const attempts = event.attempts + 1;
+    processed++;
+    const newAttemptCount = event.attemptCount + 1;
 
     try {
       const fullEvent: TimeClockEvent = {
@@ -208,34 +254,85 @@ export async function retryPendingEvents(): Promise<{ processed: number; failed:
         schemaVersion: event.schemaVersion,
       };
 
-      const delivered = await sendToEpoch(fullEvent);
+      const headers = event.headers ? JSON.parse(event.headers) : undefined;
+      const result = await sendToEpoch(fullEvent, event.targetUrl || undefined, headers);
 
-      if (delivered) {
+      if (result.success) {
+        console.log(`[EventEmitter] Retry success for event ${event.eventId}`);
         await storage.updateOutboundEvent(event.id, {
-          status: "sent",
-          attempts,
+          status: "delivered",
+          attemptCount: newAttemptCount,
           lastAttemptAt: new Date(),
+          lastError: null,
         });
-        processed++;
+        delivered++;
       } else {
+        const nextAttemptAt = calculateNextAttemptAt(newAttemptCount);
+        const isPermanentFailure = newAttemptCount >= MAX_ATTEMPTS;
+        
+        if (isPermanentFailure) {
+          console.error(`[EventEmitter] Permanent failure for event ${event.eventId} after ${newAttemptCount} attempts`);
+        } else {
+          console.log(`[EventEmitter] Retry attempt ${newAttemptCount} failed for event ${event.eventId}, next retry at ${nextAttemptAt.toISOString()}`);
+        }
+
         await storage.updateOutboundEvent(event.id, {
-          status: attempts >= 5 ? "failed" : "pending",
-          attempts,
+          status: isPermanentFailure ? "failed" : "pending",
+          attemptCount: newAttemptCount,
           lastAttemptAt: new Date(),
-          lastError: "Delivery failed",
+          nextAttemptAt: isPermanentFailure ? null : nextAttemptAt,
+          lastError: result.error || "Delivery failed",
         });
         failed++;
       }
     } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      const nextAttemptAt = calculateNextAttemptAt(newAttemptCount);
+      const isPermanentFailure = newAttemptCount >= MAX_ATTEMPTS;
+
+      console.error(`[EventEmitter] Error processing event ${event.eventId}:`, errorMessage);
+
       await storage.updateOutboundEvent(event.id, {
-        status: attempts >= 5 ? "failed" : "pending",
-        attempts,
+        status: isPermanentFailure ? "failed" : "pending",
+        attemptCount: newAttemptCount,
         lastAttemptAt: new Date(),
-        lastError: error instanceof Error ? error.message : "Unknown error",
+        nextAttemptAt: isPermanentFailure ? null : nextAttemptAt,
+        lastError: errorMessage,
       });
       failed++;
     }
   }
 
-  return { processed, failed };
+  if (processed > 0) {
+    console.log(`[EventEmitter] Retry batch complete: ${delivered} delivered, ${failed} failed`);
+  }
+
+  return { processed, delivered, failed };
+}
+
+let retryWorkerInterval: NodeJS.Timeout | null = null;
+
+export function startRetryWorker(): void {
+  if (retryWorkerInterval) {
+    console.log("[EventEmitter] Retry worker already running");
+    return;
+  }
+
+  console.log("[EventEmitter] Starting retry worker (60s interval)");
+  
+  retryWorkerInterval = setInterval(async () => {
+    try {
+      await retryPendingEvents();
+    } catch (error) {
+      console.error("[EventEmitter] Retry worker error:", error);
+    }
+  }, RETRY_INTERVAL_MS);
+}
+
+export function stopRetryWorker(): void {
+  if (retryWorkerInterval) {
+    clearInterval(retryWorkerInterval);
+    retryWorkerInterval = null;
+    console.log("[EventEmitter] Retry worker stopped");
+  }
 }
