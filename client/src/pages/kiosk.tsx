@@ -849,18 +849,15 @@ export default function KioskPage() {
             {/* PIN display */}
             <div className="text-center">
               <p className="text-sm font-medium text-muted-foreground mb-3">Enter Your PIN</p>
-              <div className="flex justify-center gap-4" data-testid="pin-display">
+              <div className="flex justify-center gap-3" data-testid="pin-display">
                 {[0, 1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="h-14 w-14 rounded-lg border flex items-center justify-center bg-background"
-                  >
-                    {pin[i] ? (
-                      <div className="h-3 w-3 rounded-full bg-foreground" />
-                    ) : (
-                      <div className="h-3 w-3 rounded-full border-2 border-muted" />
-                    )}
-                  </div>
+                    className="h-4 w-4 rounded-full border-2 border-primary transition-colors"
+                    style={{
+                      backgroundColor: i < pin.length ? "hsl(var(--primary))" : "transparent",
+                    }}
+                  />
                 ))}
               </div>
             </div>
