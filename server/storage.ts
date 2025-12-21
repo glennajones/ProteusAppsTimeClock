@@ -1,7 +1,7 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
   companies, sites, jobs, employees, punches, systemSettings, activityLogs, punchAuditHistory,
-  companyFeatures, apiIntegrationKeys, payRateAuditHistory,
+  companyFeatures, apiIntegrationKeys, payRateAuditHistory, outboundEvents,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Job, type InsertJob,
@@ -12,7 +12,8 @@ import {
   type PunchAuditHistory, type InsertPunchAuditHistory,
   type CompanyFeature, type InsertCompanyFeature,
   type ApiIntegrationKey, type InsertApiIntegrationKey,
-  type PayRateAuditHistory, type InsertPayRateAuditHistory
+  type PayRateAuditHistory, type InsertPayRateAuditHistory,
+  type OutboundEvent, type InsertOutboundEvent
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -86,6 +87,11 @@ export interface IStorage {
   // Pay Rate Audit History operations
   getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]>;
   createPayRateAuditHistory(audit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory>;
+  
+  // Outbound Event operations (for EPOCH connector)
+  createOutboundEvent(event: InsertOutboundEvent): Promise<OutboundEvent>;
+  getPendingOutboundEvents(limit?: number): Promise<OutboundEvent[]>;
+  updateOutboundEvent(id: number, data: Partial<OutboundEvent>): Promise<OutboundEvent | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -507,6 +513,33 @@ export class DatabaseStorage implements IStorage {
       .values(insertAudit)
       .returning();
     return audit;
+  }
+
+  // Outbound Event operations (for EPOCH connector)
+  async createOutboundEvent(insertEvent: InsertOutboundEvent): Promise<OutboundEvent> {
+    const [event] = await db
+      .insert(outboundEvents)
+      .values(insertEvent)
+      .returning();
+    return event;
+  }
+
+  async getPendingOutboundEvents(limit: number = 100): Promise<OutboundEvent[]> {
+    return await db
+      .select()
+      .from(outboundEvents)
+      .where(eq(outboundEvents.status, "pending"))
+      .orderBy(outboundEvents.createdAt)
+      .limit(limit);
+  }
+
+  async updateOutboundEvent(id: number, data: Partial<OutboundEvent>): Promise<OutboundEvent | undefined> {
+    const [event] = await db
+      .update(outboundEvents)
+      .set(data)
+      .where(eq(outboundEvents.id, id))
+      .returning();
+    return event || undefined;
   }
 }
 

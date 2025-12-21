@@ -155,6 +155,23 @@ export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
   source: varchar("source", { length: 32 }).$type<"manual" | "api_integration">().notNull().default("manual"),
 });
 
+// Outbound Events table (for EPOCH connector event emission)
+export const outboundEvents = pgTable("outbound_events", {
+  id: serial("id").primaryKey(),
+  eventId: varchar("event_id", { length: 64 }).notNull(), // UUID
+  eventType: varchar("event_type", { length: 64 }).$type<"TIME_PUNCH_IN" | "TIME_PUNCH_OUT" | "TIME_JOB_SWITCH" | "TIME_PUNCH_EDITED">().notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  tenantId: integer("tenant_id").notNull(), // companyId
+  sourceSystem: varchar("source_system", { length: 32 }).notNull().default("time_clock"),
+  payload: varchar("payload", { length: 4000 }).notNull(), // JSON stringified payload
+  schemaVersion: integer("schema_version").notNull().default(1),
+  status: varchar("status", { length: 16 }).$type<"pending" | "sent" | "failed">().notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  lastError: varchar("last_error", { length: 500 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 // Relations
 export const companiesRelations = relations(companies, ({ many, one }) => ({
   sites: many(sites),
@@ -341,6 +358,11 @@ export const insertPayRateAuditHistorySchema = createInsertSchema(payRateAuditHi
   changedAt: true,
 });
 
+export const insertOutboundEventSchema = createInsertSchema(outboundEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
 export type Company = typeof companies.$inferSelect;
 export type InsertCompany = z.infer<typeof insertCompanySchema>;
@@ -374,6 +396,9 @@ export type InsertApiIntegrationKey = z.infer<typeof insertApiIntegrationKeySche
 
 export type PayRateAuditHistory = typeof payRateAuditHistory.$inferSelect;
 export type InsertPayRateAuditHistory = z.infer<typeof insertPayRateAuditHistorySchema>;
+
+export type OutboundEvent = typeof outboundEvents.$inferSelect;
+export type InsertOutboundEvent = z.infer<typeof insertOutboundEventSchema>;
 
 // Additional schemas for API operations
 export const pinVerificationSchema = z.object({
