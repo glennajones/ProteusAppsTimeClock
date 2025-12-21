@@ -6,6 +6,7 @@ import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence } fro
 import { punchRequestSchema, pinVerificationSchema, type Punch, updatePayRateSchema, activateLicenseSchema, createApiKeySchema, updateApiIntegrationPayRatesSchema } from "@shared/schema";
 import { validateLicenseKey, isFeatureEnabled } from "@shared/licensing";
 import crypto from "crypto";
+import { emitPunchEvent, emitJobSwitchEvent, emitPunchEditedEvent } from "./event-emitter";
 
 // Authentication middleware for admin routes
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -270,6 +271,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         jobId: jobId ?? null,
       });
 
+      // Emit event to EPOCH after successful punch
+      const job = jobId ? await storage.getJob(jobId) : null;
+      const eventType = type === "IN" ? "TIME_PUNCH_IN" : "TIME_PUNCH_OUT";
+      emitPunchEvent(eventType, punch, employee, job).catch(err => {
+        console.error("Failed to emit punch event:", err);
+      });
+
       res.json({ punch });
     } catch (error: any) {
       console.error("Punch error:", error);
@@ -368,7 +376,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const roundedTime = roundPunch(now);
       const lastPunch = recentPunches[0];
 
-      await storage.createPunch({
+      const outPunch = await storage.createPunch({
         employeeId,
         siteId,
         type: "OUT",
@@ -377,7 +385,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       // Create IN punch for new job
-      const newPunch = await storage.createPunch({
+      const inPunch = await storage.createPunch({
         employeeId,
         siteId,
         type: "IN",
@@ -385,7 +393,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         jobId: jobId ?? null,
       });
 
-      res.json({ punch: newPunch, message: "Job switched successfully" });
+      // Emit job switch event to EPOCH
+      const fromJob = lastPunch?.jobId ? await storage.getJob(lastPunch.jobId) : null;
+      const toJob = jobId ? await storage.getJob(jobId) : null;
+      if (toJob) {
+        emitJobSwitchEvent(outPunch, inPunch, employee, fromJob || null, toJob).catch(err => {
+          console.error("Failed to emit job switch event:", err);
+        });
+      }
+
+      res.json({ punch: inPunch, message: "Job switched successfully" });
     } catch (error: any) {
       console.error("Job switch error:", error);
       res.status(400).json({ message: error.message || "Job switch failed" });
@@ -683,6 +700,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         entityId: punchId,
         details: `Updated punch for employee ${existingPunch.employeeId}`,
       });
+
+      // Emit punch edited event to EPOCH
+      const employee = await storage.getEmployee(existingPunch.employeeId);
+      if (employee) {
+        const changes: { field: string; oldValue: string | null; newValue: string | null }[] = [];
+        if (validatedData.type !== undefined && validatedData.type !== existingPunch.type) {
+          changes.push({ field: "type", oldValue: existingPunch.type, newValue: validatedData.type });
+        }
+        if (validatedData.at !== undefined && new Date(validatedData.at).toISOString() !== existingPunch.at.toISOString()) {
+          changes.push({ field: "at", oldValue: existingPunch.at.toISOString(), newValue: validatedData.at });
+        }
+        if (validatedData.jobId !== undefined && validatedData.jobId !== existingPunch.jobId) {
+          changes.push({ field: "jobId", oldValue: String(existingPunch.jobId), newValue: String(validatedData.jobId) });
+        }
+        if (changes.length > 0) {
+          emitPunchEditedEvent(updatedPunch, employee, req.session.adminId!, changes, validatedData.reason).catch(err => {
+            console.error("Failed to emit punch edited event:", err);
+          });
+        }
+      }
 
       res.json({ punch: updatedPunch });
     } catch (error: any) {
