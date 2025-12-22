@@ -12,12 +12,13 @@ export function roundPunch(date: Date): Date {
 }
 
 /**
- * Check if an employee has an open shift (last punch was IN)
+ * Check if an employee has an open shift (most recent punch was IN)
+ * Note: Expects punches array ordered newest-first (descending by timestamp)
  */
 export function hasOpenShift(punches: { type: "IN" | "OUT" }[]): boolean {
   if (punches.length === 0) return false;
-  const lastPunch = punches[punches.length - 1];
-  return lastPunch.type === "IN";
+  const mostRecentPunch = punches[0];
+  return mostRecentPunch.type === "IN";
 }
 
 /**
