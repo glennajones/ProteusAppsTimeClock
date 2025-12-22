@@ -216,22 +216,16 @@ export default function EmployeeDashboardPage() {
       });
       return await response.json();
     },
-    onSuccess: (_data, type) => {
-      if (type === "IN") {
-        // Immediate redirect to Time Clock Kit
-        window.location.href = "https://time-clock-kit--glenn51.replit.app/";
-        return;
-      }
-
-      // OUT punch behavior (keep existing logout flow)
+    onSuccess: () => {
       toast({
         title: "Success",
         description: "Punch recorded successfully. Logging out...",
       });
-
+      
+      // Auto-logout after successful punch
       setTimeout(() => {
         window.location.href = "/employee/login";
-      }, 1500);
+      }, 1500); // Give time to see the success message
     },
     onError: (error: any) => {
       // Redirect to login on 401
