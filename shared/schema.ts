@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, serial, varchar, integer, boolean, timestamp, numeric } from "drizzle-orm/pg-core";
+import { pgTable, serial, varchar, integer, boolean, timestamp, numeric, uuid } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -41,9 +41,10 @@ export const jobs = pgTable("jobs", {
   defaultPayRate: numeric("default_pay_rate", { precision: 10, scale: 2 }),
 });
 
-// Employees table
+// Employees table (WorkerPersona - created via HUMAN_UPSERTED events)
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
+  canonicalId: uuid("canonical_id").notNull().unique(), // External system's canonical ID for this worker
   companyId: integer("company_id").notNull().references(() => companies.id),
   siteId: integer("site_id").references(() => sites.id),
   displayName: varchar("display_name", { length: 64 }).notNull(),
@@ -51,7 +52,7 @@ export const employees = pgTable("employees", {
   pinHash: varchar("pin_hash", { length: 128 }).notNull(),
   faceTemplateUrl: varchar("face_template_url", { length: 512 }),
   role: varchar("role", { length: 16 }).$type<"employee" | "admin" | "payroll_admin">().notNull().default("employee"),
-  active: boolean("active").default(true).notNull(),
+  active: boolean("active").default(true).notNull(), // clockStatus: active → enabled (true)
   payRate: numeric("pay_rate", { precision: 10, scale: 2 }),
 });
 

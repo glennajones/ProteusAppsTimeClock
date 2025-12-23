@@ -39,14 +39,16 @@ export interface IStorage {
   updateJob(id: number, data: Partial<Job>): Promise<Job | undefined>;
   deleteJob(id: number): Promise<boolean>;
   
-  // Employee operations
+  // Employee operations (WorkerPersona)
   getEmployee(id: number): Promise<Employee | undefined>;
   getEmployeeByEmail(email: string): Promise<Employee | undefined>;
+  getEmployeeByCanonicalId(canonicalId: string): Promise<Employee | undefined>;
   getEmployeesByCompany(companyId: number): Promise<Employee[]>;
   getEmployeesBySite(siteId: number): Promise<Employee[]>;
   getActiveEmployees(companyId: number): Promise<Employee[]>;
   createEmployee(employee: InsertEmployee): Promise<Employee>;
   updateEmployee(id: number, data: Partial<Employee>): Promise<Employee | undefined>;
+  upsertEmployeeByCanonicalId(canonicalId: string, data: Omit<InsertEmployee, 'canonicalId'>): Promise<{ employee: Employee; created: boolean }>;
   
   // Punch operations
   getPunch(id: number): Promise<Punch | undefined>;
@@ -236,6 +238,35 @@ export class DatabaseStorage implements IStorage {
       .where(eq(employees.id, id))
       .returning();
     return employee || undefined;
+  }
+
+  async getEmployeeByCanonicalId(canonicalId: string): Promise<Employee | undefined> {
+    const [employee] = await db
+      .select()
+      .from(employees)
+      .where(eq(employees.canonicalId, canonicalId));
+    return employee || undefined;
+  }
+
+  async upsertEmployeeByCanonicalId(
+    canonicalId: string,
+    data: Omit<InsertEmployee, 'canonicalId'>
+  ): Promise<{ employee: Employee; created: boolean }> {
+    // Check if employee exists with this canonicalId
+    const existing = await this.getEmployeeByCanonicalId(canonicalId);
+    
+    if (existing) {
+      // Update existing employee
+      const updated = await this.updateEmployee(existing.id, data);
+      return { employee: updated!, created: false };
+    } else {
+      // Create new employee
+      const created = await this.createEmployee({
+        ...data,
+        canonicalId,
+      });
+      return { employee: created, created: true };
+    }
   }
 
   // Punch operations
