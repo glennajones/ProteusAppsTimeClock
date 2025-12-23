@@ -160,7 +160,7 @@ export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
 export const outboundEvents = pgTable("outbound_events", {
   id: serial("id").primaryKey(),
   eventId: varchar("event_id", { length: 64 }).notNull(), // UUID
-  eventType: varchar("event_type", { length: 64 }).$type<"TIME_PUNCH_IN" | "TIME_PUNCH_OUT" | "TIME_JOB_SWITCH" | "TIME_PUNCH_EDITED">().notNull(),
+  eventType: varchar("event_type", { length: 64 }).$type<"PUNCH_RECORDED" | "TIME_JOB_SWITCH" | "TIME_PUNCH_EDITED">().notNull(),
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
   tenantId: integer("tenant_id").notNull(), // companyId
   sourceSystem: varchar("source_system", { length: 32 }).notNull().default("time_clock"),

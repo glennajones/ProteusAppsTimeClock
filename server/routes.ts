@@ -271,10 +271,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         jobId: jobId ?? null,
       });
 
-      // Emit event to EPOCH after successful punch
-      const job = jobId ? await storage.getJob(jobId) : null;
-      const eventType = type === "IN" ? "TIME_PUNCH_IN" : "TIME_PUNCH_OUT";
-      emitPunchEvent(eventType, punch, employee, job).catch(err => {
+      // Emit PUNCH_RECORDED event to EPOCH after successful punch
+      emitPunchEvent(punch, employee).catch(err => {
         console.error("Failed to emit punch event:", err);
       });
 

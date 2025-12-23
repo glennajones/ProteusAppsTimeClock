@@ -83,7 +83,20 @@ Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events from 
 
 #### Event Emission (Outbound Events)
 Outbound event emission to EPOCH connector system for time/labor data synchronization.
-- **Event Types**: TIME_PUNCH_IN, TIME_PUNCH_OUT, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
+- **Event Types**: PUNCH_RECORDED, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
+- **PUNCH_RECORDED Payload** (no PII beyond canonicalId):
+    ```json
+    {
+      "event": "PUNCH_RECORDED",
+      "canonicalId": "<uuid>",
+      "workerId": <number>,
+      "type": "IN" | "OUT",
+      "siteId": <number>,
+      "jobId": <number | null>,
+      "timestamp": "<ISO8601>",
+      "deviceId": "<string | null>"
+    }
+    ```
 - **Event Schema**: EPOCH-compliant structure with eventId, eventType, occurredAt, tenantId, sourceSystem, payload, schemaVersion
 - **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.
 - **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attemptCount, nextAttemptAt, lastError)

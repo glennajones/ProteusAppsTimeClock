@@ -3,13 +3,24 @@ import { storage } from "./storage";
 import type { Punch, Employee, Job } from "@shared/schema";
 
 export type TimeClockEventType = 
-  | "TIME_PUNCH_IN" 
-  | "TIME_PUNCH_OUT" 
+  | "PUNCH_RECORDED"
   | "TIME_JOB_SWITCH" 
   | "TIME_PUNCH_EDITED";
 
 const MAX_ATTEMPTS = 10;
 const RETRY_INTERVAL_MS = 60 * 1000; // 60 seconds
+
+// PUNCH_RECORDED payload - no PII beyond canonicalId
+interface PunchRecordedPayload {
+  event: "PUNCH_RECORDED";
+  canonicalId: string;
+  workerId: number;
+  type: "IN" | "OUT";
+  siteId: number;
+  jobId: number | null;
+  timestamp: string;
+  deviceId: string | null;
+}
 
 interface BaseEventPayload {
   employeeId: number;
@@ -47,7 +58,7 @@ interface PunchEditedEventPayload extends BaseEventPayload {
   }[];
 }
 
-type EventPayload = PunchEventPayload | JobSwitchEventPayload | PunchEditedEventPayload;
+type EventPayload = PunchRecordedPayload | PunchEventPayload | JobSwitchEventPayload | PunchEditedEventPayload;
 
 interface TimeClockEvent {
   eventId: string;
@@ -168,25 +179,22 @@ export async function emitTimeClockEvent(
 }
 
 export async function emitPunchEvent(
-  type: "TIME_PUNCH_IN" | "TIME_PUNCH_OUT",
   punch: Punch,
-  employee: Employee,
-  job?: Job | null
+  employee: Employee
 ): Promise<void> {
-  const payload: PunchEventPayload = {
-    employeeId: punch.employeeId,
-    employeeExternalId: null,
+  // PUNCH_RECORDED payload - no PII beyond canonicalId
+  const payload: PunchRecordedPayload = {
+    event: "PUNCH_RECORDED",
+    canonicalId: employee.canonicalId,
+    workerId: punch.employeeId,
+    type: punch.type as "IN" | "OUT",
     siteId: punch.siteId,
-    timestamp: punch.at.toISOString(),
-    punchId: punch.id,
     jobId: punch.jobId,
-    jobCode: job?.code || null,
+    timestamp: punch.at.toISOString(),
     deviceId: punch.deviceId,
-    lat: punch.lat,
-    lng: punch.lng,
   };
 
-  await emitTimeClockEvent(type, employee.companyId, payload);
+  await emitTimeClockEvent("PUNCH_RECORDED", employee.companyId, payload);
 }
 
 export async function emitJobSwitchEvent(
