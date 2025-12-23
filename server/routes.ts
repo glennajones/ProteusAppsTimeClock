@@ -2299,6 +2299,77 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ message: "Logged out successfully" });
   });
 
+  // ============================================================================
+  // EPOCH INBOUND WEBHOOKS (WorkerPersona Management)
+  // Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events
+  // ============================================================================
+
+  // POST /api/webhooks/human-upserted - Handle HUMAN_UPSERTED events from EPOCH
+  app.post("/api/webhooks/human-upserted", async (req, res) => {
+    try {
+      const event = req.body;
+      
+      // Validate event structure
+      if (!event || event.eventType !== "HUMAN_UPSERTED") {
+        return res.status(400).json({ message: "Invalid event type. Expected HUMAN_UPSERTED" });
+      }
+      
+      const payload = event.payload;
+      if (!payload || !payload.canonicalId) {
+        return res.status(400).json({ message: "Missing required field: payload.canonicalId" });
+      }
+      
+      const { canonicalId, displayName, email, status, siteId } = payload;
+      
+      // Validate required fields
+      if (!displayName || !email) {
+        return res.status(400).json({ message: "Missing required fields: displayName, email" });
+      }
+      
+      // Map status to clockStatus (active → enabled/true)
+      const clockEnabled = status === "active";
+      
+      // Get company (single-tenant)
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(500).json({ message: "Company not found" });
+      }
+      
+      // Get default site if not specified
+      let assignedSiteId = siteId;
+      if (!assignedSiteId) {
+        const sites = await storage.getSitesByCompany(company.id);
+        if (sites.length > 0) {
+          assignedSiteId = sites[0].id;
+        }
+      }
+      
+      // Idempotent upsert: if worker exists for canonicalId → update, else create
+      const { employee, created } = await storage.upsertEmployeeByCanonicalId(canonicalId, {
+        companyId: company.id,
+        siteId: assignedSiteId,
+        displayName,
+        email,
+        pinHash: "", // PIN will be set separately by admin
+        active: clockEnabled,
+        role: "employee",
+      });
+      
+      if (process.env.NODE_ENV === "development") {
+        console.log(`[HUMAN_UPSERTED] ${created ? "Created" : "Updated"} worker: ${employee.displayName} (canonicalId: ${canonicalId})`);
+      }
+      
+      res.status(created ? 201 : 200).json({
+        message: created ? "WorkerPersona created" : "WorkerPersona updated",
+        employeeId: employee.id,
+        canonicalId,
+      });
+    } catch (error: any) {
+      console.error("[HUMAN_UPSERTED] Error:", error);
+      res.status(500).json({ message: error.message || "Failed to process HUMAN_UPSERTED event" });
+    }
+  });
+
   const httpServer = createServer(app);
 
   return httpServer;

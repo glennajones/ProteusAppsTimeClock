@@ -68,8 +68,21 @@ Three configurable modes for tracking time spent on different tasks or projects,
 - **Job Switching**: Employees can switch jobs while clocked in, automatically creating OUT/IN punch pairs.
 - **Implementation**: Jobs table with `company_id`, optional `job_id` in punches table. Admin interface for job management. Kiosk and portal adapt based on `jobTrackingMode`.
 
-### EPOCH Event Emission (External Integration)
-Outbound event emission to EPOCH connector system for time/labor data synchronization with external workforce management systems.
+### EPOCH Integration (External System)
+
+#### WorkerPersona (Inbound Events)
+Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events from the external workforce management system.
+- **Schema**: Employees table has `canonical_id` (UUID, required, unique) to link with external system
+- **Webhook Endpoint**: `POST /api/webhooks/human-upserted`
+- **Event Consumption**:
+    - If worker exists for canonicalId → update existing record
+    - If no worker exists → create new WorkerPersona
+- **Status Mapping**: External `status: "active"` → `clockStatus: enabled (active: true)`
+- **Idempotency**: Upsert operations are fully idempotent using canonicalId as the key
+- **Default Behavior**: New workers get empty pinHash (admin must set PIN), assigned to first site if not specified
+
+#### Event Emission (Outbound Events)
+Outbound event emission to EPOCH connector system for time/labor data synchronization.
 - **Event Types**: TIME_PUNCH_IN, TIME_PUNCH_OUT, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
 - **Event Schema**: EPOCH-compliant structure with eventId, eventType, occurredAt, tenantId, sourceSystem, payload, schemaVersion
 - **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.

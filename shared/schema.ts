@@ -44,7 +44,7 @@ export const jobs = pgTable("jobs", {
 // Employees table (WorkerPersona - created via HUMAN_UPSERTED events)
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
-  canonicalId: uuid("canonical_id").notNull().unique(), // External system's canonical ID for this worker
+  canonicalId: uuid("canonical_id").notNull().unique().default(sql`gen_random_uuid()`), // External system's canonical ID for this worker
   companyId: integer("company_id").notNull().references(() => companies.id),
   siteId: integer("site_id").references(() => sites.id),
   displayName: varchar("display_name", { length: 64 }).notNull(),
