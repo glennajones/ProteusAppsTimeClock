@@ -70,10 +70,21 @@ Three configurable modes for tracking time spent on different tasks or projects,
 
 ### EPOCH Integration (External System)
 
+#### Trust Boundary (HMAC Authentication)
+Secure inter-app communication with signature verification:
+- **Required Headers**:
+    - `X-Proteus-Source`: Identifier for the calling system (e.g., "EPOCH")
+    - `X-Proteus-Signature`: HMAC-SHA256 signature of `{timestamp}.{payload}`
+    - `X-Proteus-Timestamp`: Unix timestamp (seconds)
+- **API Key Configuration**: Environment variable `PROTEUS_KEY_{SOURCE}` (e.g., `PROTEUS_KEY_EPOCH`)
+- **Signature Algorithm**: `HMAC-SHA256(timestamp + "." + JSON.stringify(payload), apiKey)`
+- **Timestamp Validation**: Rejects requests with >5 minute clock drift
+- **Implementation**: `server/trust-boundary.ts` with `requireProteusAuth` middleware
+
 #### WorkerPersona (Inbound Events)
 Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events from the external workforce management system.
 - **Schema**: Employees table has `canonical_id` (UUID, required, unique) to link with external system
-- **Webhook Endpoint**: `POST /api/webhooks/human-upserted`
+- **Webhook Endpoint**: `POST /api/webhooks/human-upserted` (protected by Proteus HMAC auth)
 - **Event Consumption**:
     - If worker exists for canonicalId → update existing record
     - If no worker exists → create new WorkerPersona

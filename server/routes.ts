@@ -7,6 +7,7 @@ import { punchRequestSchema, pinVerificationSchema, type Punch, updatePayRateSch
 import { validateLicenseKey, isFeatureEnabled } from "@shared/licensing";
 import crypto from "crypto";
 import { emitPunchEvent, emitJobSwitchEvent, emitPunchEditedEvent } from "./event-emitter";
+import { requireProteusAuth } from "./trust-boundary";
 
 // Authentication middleware for admin routes
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -2303,7 +2304,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ============================================================================
 
   // POST /api/webhooks/human-upserted - Handle HUMAN_UPSERTED events from EPOCH
-  app.post("/api/webhooks/human-upserted", async (req, res) => {
+  // Protected by Proteus HMAC signature verification
+  app.post("/api/webhooks/human-upserted", requireProteusAuth, async (req, res) => {
     try {
       const event = req.body;
       
