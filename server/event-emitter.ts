@@ -179,6 +179,8 @@ export async function emitTimeClockEvent(
 }
 
 async function sendToKentro(punch: Punch, employee: Employee): Promise<void> {
+  console.log("📡 sendToKentro invoked");
+  
   const kentroUrl = process.env.KENTRO_URL;
   const apiKey = process.env.PROTEUS_API_KEY_KENTRO;
   
@@ -210,6 +212,8 @@ async function sendToKentro(punch: Punch, employee: Employee): Promise<void> {
   const message = `${timestamp}.${bodyStr}`;
   const signature = createHmac("sha256", apiKey).update(message).digest("hex");
 
+  console.log("🔐 HMAC prepared, sending webhook →", `${kentroUrl}/api/timeclock/webhook`);
+
   fetch(`${kentroUrl}/api/timeclock/webhook`, {
     method: "POST",
     headers: {
@@ -220,14 +224,16 @@ async function sendToKentro(punch: Punch, employee: Employee): Promise<void> {
     },
     body: bodyStr,
   })
-    .then(r => console.log("[EventEmitter] Kentro webhook delivered:", r.status))
-    .catch(err => console.error("[EventEmitter] Kentro webhook failed:", err.message));
+    .then(r => console.log("[Webhook->Kentro] status:", r.status))
+    .catch(err => console.error("[Webhook->Kentro] ERROR:", err.message));
 }
 
 export async function emitPunchEvent(
   punch: Punch,
   employee: Employee
 ): Promise<void> {
+  console.log("🔥 emitPunchEvent fired:", punch.type, "Employee:", employee.id);
+  
   // PUNCH_RECORDED payload - no PII beyond canonicalId
   const payload: PunchRecordedPayload = {
     event: "PUNCH_RECORDED",
@@ -244,6 +250,7 @@ export async function emitPunchEvent(
   await emitTimeClockEvent("PUNCH_RECORDED", employee.companyId, payload);
 
   // Also sync to Kentro if configured (fire-and-forget)
+  console.log("🚀 sending to Kentro (if configured)");
   sendToKentro(punch, employee).catch(() => {});
 }
 
