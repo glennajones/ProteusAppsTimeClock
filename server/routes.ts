@@ -261,12 +261,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const now = new Date();
       const roundedTime = roundPunch(now);
 
+      // Ensure deviceId is present
+      const finalDeviceId = deviceId || "kiosk-default";
+
+      // Debug visibility
+      console.log("[TIMECLOCK] Kiosk punch received:", {
+        employeeId,
+        type,
+        siteId,
+        finalDeviceId,
+        time: new Date().toISOString()
+      });
+
       const punch = await storage.createPunch({
         employeeId,
         siteId,
         type,
         at: roundedTime,
-        deviceId,
+        deviceId: finalDeviceId,
         lat,
         lng,
         jobId: jobId ?? null,
