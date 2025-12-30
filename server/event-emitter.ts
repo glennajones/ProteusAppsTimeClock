@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { randomUUID, createHmac } from "crypto";
 import { storage } from "./storage";
 import type { Punch, Employee, Job } from "@shared/schema";
 
@@ -180,34 +180,48 @@ export async function emitTimeClockEvent(
 
 async function sendToKentro(punch: Punch, employee: Employee): Promise<void> {
   const kentroUrl = process.env.KENTRO_URL;
+  const apiKey = process.env.PROTEUS_API_KEY_KENTRO;
   
-  if (!kentroUrl) {
-    console.log("[EventEmitter] No KENTRO_URL configured, skipping Kentro sync");
+  if (!kentroUrl || !apiKey) {
     return;
   }
 
-  try {
-    const response = await fetch(`${kentroUrl}/api/integrations/timeclock/punch`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: employee.email,
-        canonicalId: employee.canonicalId,
-        punchType: punch.type,
-        timestamp: punch.at.toISOString(),
-      }),
-    });
+  const payload = {
+    type: "PUNCH_RECORDED",
+    punch: {
+      id: punch.id,
+      employeeId: punch.employeeId,
+      siteId: punch.siteId,
+      jobId: punch.jobId,
+      type: punch.type,
+      at: punch.at.toISOString(),
+      deviceId: punch.deviceId,
+    },
+    employee: {
+      id: employee.id,
+      canonicalId: employee.canonicalId,
+      email: employee.email,
+      companyId: employee.companyId,
+    },
+  };
 
-    if (response.ok) {
-      console.log(`[EventEmitter] Punch synced to Kentro for employee ${employee.id}`);
-    } else {
-      const errorText = await response.text();
-      console.error(`[EventEmitter] Kentro sync failed (${response.status}): ${errorText}`);
-    }
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "Unknown error";
-    console.log("[EventEmitter] Kentro sync failed:", errorMessage);
-  }
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const bodyStr = JSON.stringify(payload);
+  const message = `${timestamp}.${bodyStr}`;
+  const signature = createHmac("sha256", apiKey).update(message).digest("hex");
+
+  fetch(`${kentroUrl}/api/timeclock/webhook`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Proteus-Source": "TIMECLOCK",
+      "X-Proteus-Timestamp": timestamp,
+      "X-Proteus-Signature": signature,
+    },
+    body: bodyStr,
+  })
+    .then(r => console.log("[EventEmitter] Kentro webhook delivered:", r.status))
+    .catch(err => console.error("[EventEmitter] Kentro webhook failed:", err.message));
 }
 
 export async function emitPunchEvent(
