@@ -2285,6 +2285,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const punch = await storage.createPunch(punchData);
       console.log(`[PUNCH DEBUG] Punch created successfully: ID ${punch.id}, Type ${punch.type}, JobId ${punch.jobId}`);
+      
+      // Emit PUNCH_RECORDED event to EPOCH + Kentro
+      emitPunchEvent(punch, employee).catch(err => {
+        console.error("Failed to emit punch event:", err);
+      });
+      
       res.json({ punch });
     } catch (error: any) {
       console.error("Punch error:", error);
