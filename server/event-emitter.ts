@@ -178,6 +178,38 @@ export async function emitTimeClockEvent(
   }
 }
 
+async function sendToKentro(punch: Punch, employee: Employee): Promise<void> {
+  const kentroUrl = process.env.KENTRO_URL;
+  
+  if (!kentroUrl) {
+    console.log("[EventEmitter] No KENTRO_URL configured, skipping Kentro sync");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${kentroUrl}/api/integrations/timeclock/punch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: employee.email,
+        canonicalId: employee.canonicalId,
+        punchType: punch.type,
+        timestamp: punch.at.toISOString(),
+      }),
+    });
+
+    if (response.ok) {
+      console.log(`[EventEmitter] Punch synced to Kentro for employee ${employee.id}`);
+    } else {
+      const errorText = await response.text();
+      console.error(`[EventEmitter] Kentro sync failed (${response.status}): ${errorText}`);
+    }
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : "Unknown error";
+    console.log("[EventEmitter] Kentro sync failed:", errorMessage);
+  }
+}
+
 export async function emitPunchEvent(
   punch: Punch,
   employee: Employee
@@ -194,7 +226,11 @@ export async function emitPunchEvent(
     deviceId: punch.deviceId,
   };
 
+  // Emit to EPOCH (primary integration)
   await emitTimeClockEvent("PUNCH_RECORDED", employee.companyId, payload);
+
+  // Also sync to Kentro if configured (fire-and-forget)
+  sendToKentro(punch, employee).catch(() => {});
 }
 
 export async function emitJobSwitchEvent(

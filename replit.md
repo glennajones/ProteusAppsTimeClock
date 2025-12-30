@@ -112,6 +112,7 @@ Outbound event emission to EPOCH connector system for time/labor data synchroniz
 - **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.
 - **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attemptCount, nextAttemptAt, lastError)
 - **Configuration**: Uses environment variables `EPOCH_API_URL` and `EPOCH_API_KEY` for API connectivity
+- **Kentro Sync**: Optional sync to Kentro via `KENTRO_URL` env var (fire-and-forget, non-blocking)
 - **Async Retry System**:
     - Background worker runs every 60 seconds
     - Exponential backoff: nextAttemptAt = now + (attemptCount^2) minutes
