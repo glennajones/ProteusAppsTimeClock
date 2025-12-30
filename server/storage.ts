@@ -55,6 +55,7 @@ export interface IStorage {
   getPunchesByEmployee(employeeId: number, limit?: number): Promise<Punch[]>;
   getPunchesBySite(siteId: number, limit?: number): Promise<Punch[]>;
   getLastPunchForEmployee(employeeId: number): Promise<Punch | undefined>;
+  getEmployeeClockStatus(employeeId: number): Promise<"CLOCKED_IN" | "CLOCKED_OUT">;
   getPunchesByDateRange(companyId: number, startDate: Date, endDate: Date, employeeId?: number): Promise<Punch[]>;
   getPunchesByCompany(companyId: number, limit?: number): Promise<Punch[]>;
   createPunch(punch: InsertPunch): Promise<Punch>;
@@ -280,7 +281,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.employeeId, employeeId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
@@ -289,7 +290,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.siteId, siteId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
@@ -298,9 +299,14 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.employeeId, employeeId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(1);
     return punch || undefined;
+  }
+
+  async getEmployeeClockStatus(employeeId: number): Promise<"CLOCKED_IN" | "CLOCKED_OUT"> {
+    const lastPunch = await this.getLastPunchForEmployee(employeeId);
+    return lastPunch?.type === "IN" ? "CLOCKED_IN" : "CLOCKED_OUT";
   }
 
   async createPunch(insertPunch: InsertPunch): Promise<Punch> {
@@ -356,7 +362,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(and(...conditions))
-      .orderBy(desc(punches.at));
+      .orderBy(desc(punches.id));
   }
 
   async getPunchesByCompany(companyId: number, limit: number = 1000): Promise<Punch[]> {
@@ -373,7 +379,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(inArray(punches.employeeId, employeeIds))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
