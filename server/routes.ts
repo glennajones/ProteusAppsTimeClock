@@ -283,7 +283,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: validation.error });
       }
 
-      if (type === "OUT") {
+      if (type === "OUT" && company.requireWeeklyCertification) {
         const tz = "America/New_York";
         const punchNow = new Date();
         const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
@@ -799,7 +799,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // PUT /api/admin/company/settings - Update company settings
   app.put("/api/admin/company/settings", requireAdmin, async (req, res) => {
     try {
-      const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode } = req.body;
+      const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode, requireWeeklyCertification } = req.body;
       
       const updateData: Partial<any> = {};
       
@@ -807,6 +807,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (payPeriodStartDate !== undefined) updateData.payPeriodStartDate = new Date(payPeriodStartDate);
       if (weekStartDay !== undefined) updateData.weekStartDay = parseInt(weekStartDay);
       if (jobTrackingMode !== undefined) updateData.jobTrackingMode = jobTrackingMode;
+      if (requireWeeklyCertification !== undefined) updateData.requireWeeklyCertification = requireWeeklyCertification;
       
       // Single-tenant: always use companyId=1
       const company = await storage.updateCompany(1, updateData);
@@ -2660,7 +2661,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const dayName = dayFormatter.format(now);
         if (dayName === "Fri") {
           const company = await storage.getCompany(1);
-          if (company) {
+          if (company && company.requireWeeklyCertification) {
             const weekRange = getWeekRange(company.weekStartDay, tz);
             const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
             if (!existingCert) {

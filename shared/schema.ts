@@ -15,6 +15,7 @@ export const companies = pgTable("companies", {
   payPeriodStartDate: timestamp("pay_period_start_date", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
   weekStartDay: integer("week_start_day").notNull().default(0), // 0 = Sunday, 1 = Monday, etc.
   jobTrackingMode: varchar("job_tracking_mode", { length: 32 }).$type<"none" | "select_at_punch" | "job_switching">().notNull().default("none"),
+  requireWeeklyCertification: boolean("require_weekly_certification").default(false).notNull(),
 });
 
 // Sites table

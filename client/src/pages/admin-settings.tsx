@@ -24,6 +24,7 @@ const companySettingsSchema = z.object({
   payPeriodStartDate: z.string(),
   weekStartDay: z.coerce.number().int().min(0).max(6),
   jobTrackingMode: z.enum(["none", "select_at_punch", "job_switching"]),
+  requireWeeklyCertification: z.boolean(),
 });
 
 type CompanySettingsForm = z.infer<typeof companySettingsSchema>;
@@ -44,6 +45,7 @@ function CompanySettingsTab() {
       payPeriodStartDate: company.payPeriodStartDate ? new Date(company.payPeriodStartDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       weekStartDay: company.weekStartDay,
       jobTrackingMode: company.jobTrackingMode,
+      requireWeeklyCertification: company.requireWeeklyCertification,
     } : undefined,
   });
 
@@ -203,6 +205,29 @@ function CompanySettingsTab() {
                     <strong>Option B:</strong> Employees can switch jobs without clocking out.
                   </FormDescription>
                   <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Weekly Certification Requirement */}
+            <FormField
+              control={form.control}
+              name="requireWeeklyCertification"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                  <div className="space-y-0.5">
+                    <FormLabel>Require Weekly Certification</FormLabel>
+                    <FormDescription>
+                      Employees must certify their weekly hours on Fridays before clocking out
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      data-testid="switch-require-weekly-certification"
+                    />
+                  </FormControl>
                 </FormItem>
               )}
             />
