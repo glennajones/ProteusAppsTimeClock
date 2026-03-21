@@ -494,7 +494,7 @@ export default function KioskPage() {
               Weekly Hours Certification
             </CardTitle>
             <p className="text-sm text-muted-foreground mt-1">
-              {verifiedEmployee.firstName} {verifiedEmployee.lastName} — Please review and certify your hours.
+              {verifiedEmployee.displayName} — Please review and certify your hours.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">

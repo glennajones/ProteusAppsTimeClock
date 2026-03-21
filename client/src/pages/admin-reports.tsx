@@ -50,9 +50,26 @@ interface CertificationRecord {
   employeeId: number;
   weekStartDate: string;
   weekEndDate: string;
-  totalHours: string | number;
+  totalHours: number;
   certifiedAt: string;
   employeeName?: string;
+}
+
+interface EmployeeCertStatus {
+  employeeId: number;
+  employeeName: string;
+  certified: boolean;
+  certifiedAt: string | null;
+  totalHours: number | null;
+}
+
+interface CertificationsResponse {
+  certifications: CertificationRecord[];
+  currentWeek: {
+    weekStart: string;
+    weekEnd: string;
+    employeeStatuses: EmployeeCertStatus[];
+  };
 }
 
 type PeriodType = "day" | "week" | "pay-period" | "month";
@@ -283,7 +300,7 @@ export default function AdminReports() {
     },
   });
 
-  const { data: certifications, isLoading: certsLoading } = useQuery<CertificationRecord[]>({
+  const { data: certsData, isLoading: certsLoading } = useQuery<CertificationsResponse>({
     queryKey: ["/api/admin/certifications"],
   });
 
@@ -1083,14 +1100,14 @@ export default function AdminReports() {
             </TabsContent>
 
             {/* Certifications Tab Content */}
-            <TabsContent value="certifications" className="space-y-4">
+            <TabsContent value="certifications" className="space-y-6">
               {certsLoading ? (
                 <div className="space-y-2">
                   <Skeleton className="h-12 w-full" />
                   <Skeleton className="h-12 w-full" />
                   <Skeleton className="h-12 w-full" />
                 </div>
-              ) : !certifications || certifications.length === 0 ? (
+              ) : !certsData ? (
                 <div className="text-center py-12 space-y-3">
                   <div className="flex justify-center">
                     <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
@@ -1098,43 +1115,90 @@ export default function AdminReports() {
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <p className="font-semibold text-lg">No Certifications Yet</p>
+                    <p className="font-semibold text-lg">No Data Available</p>
                     <p className="text-muted-foreground max-w-md mx-auto">
                       Weekly hour certifications will appear here after employees certify their hours on Fridays.
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="border rounded-md">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Employee</TableHead>
-                        <TableHead>Week</TableHead>
-                        <TableHead className="text-right">Total Hours</TableHead>
-                        <TableHead className="text-right">Certified At</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {certifications.map((cert) => (
-                        <TableRow key={cert.id} data-testid={`row-cert-${cert.id}`}>
-                          <TableCell className="font-medium">
-                            {cert.employeeName || `Employee #${cert.employeeId}`}
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {new Date(cert.weekStartDate).toLocaleDateString()} - {new Date(cert.weekEndDate).toLocaleDateString()}
-                          </TableCell>
-                          <TableCell className="text-right font-mono">
-                            {Number(cert.totalHours).toFixed(2)} hrs
-                          </TableCell>
-                          <TableCell className="text-right text-muted-foreground">
-                            {new Date(cert.certifiedAt).toLocaleString()}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                <>
+                  <div>
+                    <h3 className="text-sm font-semibold mb-2">
+                      Current Week Status ({new Date(certsData.currentWeek.weekStart).toLocaleDateString()} - {new Date(certsData.currentWeek.weekEnd).toLocaleDateString()})
+                    </h3>
+                    <div className="border rounded-md">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Employee</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead className="text-right">Hours</TableHead>
+                            <TableHead className="text-right">Certified At</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {certsData.currentWeek.employeeStatuses.map((emp) => (
+                            <TableRow key={emp.employeeId} data-testid={`row-cert-status-${emp.employeeId}`}>
+                              <TableCell className="font-medium">{emp.employeeName}</TableCell>
+                              <TableCell>
+                                {emp.certified ? (
+                                  <span className="inline-flex items-center gap-1 text-sm text-green-700 dark:text-green-400">
+                                    <ClipboardCheck className="h-3.5 w-3.5" /> Certified
+                                  </span>
+                                ) : (
+                                  <span className="text-sm text-muted-foreground">Not certified</span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right font-mono">
+                                {emp.totalHours !== null ? `${emp.totalHours.toFixed(2)} hrs` : "-"}
+                              </TableCell>
+                              <TableCell className="text-right text-muted-foreground">
+                                {emp.certifiedAt ? new Date(emp.certifiedAt).toLocaleString() : "-"}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+
+                  {certsData.certifications.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-semibold mb-2">All Certification Records</h3>
+                      <div className="border rounded-md">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Employee</TableHead>
+                              <TableHead>Week</TableHead>
+                              <TableHead className="text-right">Total Hours</TableHead>
+                              <TableHead className="text-right">Certified At</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {certsData.certifications.map((cert) => (
+                              <TableRow key={cert.id} data-testid={`row-cert-${cert.id}`}>
+                                <TableCell className="font-medium">
+                                  {cert.employeeName || `Employee #${cert.employeeId}`}
+                                </TableCell>
+                                <TableCell className="text-muted-foreground">
+                                  {new Date(cert.weekStartDate).toLocaleDateString()} - {new Date(cert.weekEndDate).toLocaleDateString()}
+                                </TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {cert.totalHours.toFixed(2)} hrs
+                                </TableCell>
+                                <TableCell className="text-right text-muted-foreground">
+                                  {new Date(cert.certifiedAt).toLocaleString()}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </TabsContent>
           </Tabs>

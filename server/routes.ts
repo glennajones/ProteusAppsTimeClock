@@ -2345,6 +2345,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/employee/certify-week", requireEmployee, async (req, res) => {
     try {
       const employeeId = req.session.employeeId!;
+
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+      const dayName = dayFormatter.format(now);
+      if (dayName !== "Fri") {
+        return res.status(400).json({ message: "Certification is only available on Fridays" });
+      }
+
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
@@ -2355,7 +2364,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Company not found" });
       }
 
-      const tz = "America/New_York";
       const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
       const weekRange = getWeekRange(company.weekStartDay, tz);
 
@@ -2409,27 +2417,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/admin/certifications", requireAdmin, async (req, res) => {
     try {
       const companyId = 1;
-      const { weekStart } = req.query;
-
-      let weekStartDate: Date | undefined;
-      if (weekStart) {
-        weekStartDate = new Date(weekStart as string);
+      const company = await storage.getCompany(companyId);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
       }
 
-      const certifications = await storage.getWeeklyCertificationsByCompany(companyId, weekStartDate);
+      const tz = "America/New_York";
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const certifications = await storage.getWeeklyCertificationsByCompany(companyId);
+      const activeEmployees = await storage.getActiveEmployees(companyId);
+
+      const certsByEmployee = new Map<number, typeof certifications[0]>();
+      for (const cert of certifications) {
+        const certStart = new Date(cert.weekStartDate).getTime();
+        const weekStart = weekRange.start.getTime();
+        if (Math.abs(certStart - weekStart) < 86400000) {
+          certsByEmployee.set(cert.employeeId, cert);
+        }
+      }
+
+      const employeeStatuses = activeEmployees.map(emp => {
+        const cert = certsByEmployee.get(emp.id);
+        return {
+          employeeId: emp.id,
+          employeeName: emp.displayName || "Unknown",
+          certified: !!cert,
+          certifiedAt: cert?.certifiedAt || null,
+          totalHours: cert ? Number(cert.totalHours) : null,
+        };
+      });
 
       const enriched = await Promise.all(
         certifications.map(async (cert) => {
           const employee = await storage.getEmployee(cert.employeeId);
           return {
             ...cert,
+            totalHours: Number(cert.totalHours),
             employeeName: employee?.displayName || "Unknown",
-            employeeEmail: employee?.email || "",
           };
         })
       );
 
-      res.json(enriched);
+      res.json({
+        certifications: enriched,
+        currentWeek: {
+          weekStart: weekRange.start.toISOString(),
+          weekEnd: weekRange.end.toISOString(),
+          employeeStatuses,
+        },
+      });
     } catch (error: any) {
       console.error("Certifications fetch error:", error);
       res.status(400).json({ message: error.message || "Failed to fetch certifications" });
@@ -2520,6 +2557,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Invalid or expired verification" });
       }
 
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+      const dayName = dayFormatter.format(now);
+      if (dayName !== "Fri") {
+        return res.status(400).json({ message: "Certification is only available on Fridays" });
+      }
+
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
@@ -2530,7 +2575,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Company not found" });
       }
 
-      const tz = "America/New_York";
       const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
       const weekRange = getWeekRange(company.weekStartDay, tz);
 
