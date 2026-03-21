@@ -288,6 +288,12 @@ export default function EmployeeDashboardPage() {
         window.location.href = "/employee/login";
         return;
       }
+
+      if (error.message?.includes("certification required")) {
+        setShowCertificationDialog(true);
+        setCertificationChecked(false);
+        return;
+      }
       
       toast({
         title: "Error",
