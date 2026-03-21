@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import bcrypt from "bcrypt";
-import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence } from "@shared/rules";
+import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence, getWeekRange } from "@shared/rules";
 import { punchRequestSchema, pinVerificationSchema, type Punch, updatePayRateSchema, activateLicenseSchema, createApiKeySchema, updateApiIntegrationPayRatesSchema } from "@shared/schema";
 import { validateLicenseKey, isFeatureEnabled } from "@shared/licensing";
 import crypto from "crypto";
@@ -255,6 +255,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validation = validatePunchSequence(currentlyIn, type);
       if (!validation.valid) {
         return res.status(400).json({ message: validation.error });
+      }
+
+      if (type === "OUT") {
+        const tz = "America/New_York";
+        const punchNow = new Date();
+        const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+        const dayName = dayFormatter.format(punchNow);
+        if (dayName === "Fri") {
+          const weekRange = getWeekRange(company.weekStartDay, tz);
+          const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+          if (!existingCert) {
+            return res.status(403).json({ message: "Weekly hours certification required before clocking out on Friday.", requiresCertification: true });
+          }
+        }
       }
 
       // Create punch with rounded timestamp
@@ -2269,6 +2283,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
         const dayStart = new Date(d);
+        const dayOfWeek = dayStart.getUTCDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) continue;
         const dayEnd = new Date(d.getTime() + 86400000 - 1);
         const dayPunches = weekPunches.filter(p => {
           const pt = new Date(p.at);
@@ -2276,7 +2292,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
         dailyBreakdown.push({
-          day: dayNames[dayStart.getUTCDay()] || dayNames[dayStart.getDay()],
+          day: dayNames[dayOfWeek],
           date: dayStart.toISOString().split("T")[0],
           hours,
         });
@@ -2395,12 +2411,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // GET /api/kiosk/weekly-summary/:employeeId - Get weekly summary for kiosk certification
+  // Secured: requires PIN in query for verification
   app.get("/api/kiosk/weekly-summary/:employeeId", async (req, res) => {
     try {
       const employeeId = parseInt(req.params.employeeId);
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const { pin } = req.query;
+      if (!pin || typeof pin !== "string") {
+        return res.status(401).json({ message: "PIN required" });
+      }
+      const isPinValid = await bcrypt.compare(pin, employee.pinHash);
+      if (!isPinValid) {
+        return res.status(401).json({ message: "Invalid PIN" });
       }
 
       const company = await storage.getCompany(1);
@@ -2425,6 +2451,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
         const dayStart = new Date(d);
+        const dayOfWeek = dayStart.getUTCDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) continue;
         const dayEnd = new Date(d.getTime() + 86400000 - 1);
         const dayPunches = weekPunches.filter(p => {
           const pt = new Date(p.at);
@@ -2432,7 +2460,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
         dailyBreakdown.push({
-          day: dayNames[dayStart.getUTCDay()] || dayNames[dayStart.getDay()],
+          day: dayNames[dayOfWeek],
           date: dayStart.toISOString().split("T")[0],
           hours,
         });
@@ -2455,9 +2483,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // POST /api/kiosk/certify-week - Submit weekly certification from kiosk
+  // Secured: requires PIN for verification
   app.post("/api/kiosk/certify-week", async (req, res) => {
     try {
-      const { employeeId } = req.body;
+      const { employeeId, pin } = req.body;
       if (!employeeId) {
         return res.status(400).json({ message: "Employee ID required" });
       }
@@ -2465,6 +2494,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
+      }
+
+      if (!pin || typeof pin !== "string") {
+        return res.status(401).json({ message: "PIN required" });
+      }
+      const isPinValid = await bcrypt.compare(pin, employee.pinHash);
+      if (!isPinValid) {
+        return res.status(401).json({ message: "Invalid PIN" });
       }
 
       const company = await storage.getCompany(1);
@@ -2543,12 +2580,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`[PUNCH DEBUG] Employee ${employeeId} trying to ${type}. CurrentlyIn: ${currentlyIn}, Last punch: ${punches.length > 0 ? punches[0].type : 'none'}`);
       
-      const { validatePunchSequence, roundPunch } = await import("@shared/rules");
+      const { validatePunchSequence, roundPunch, getWeekRange } = await import("@shared/rules");
       const validation = validatePunchSequence(currentlyIn, type);
       
       if (!validation.valid) {
         console.log(`[PUNCH DEBUG] Validation failed: ${validation.error}`);
         return res.status(400).json({ message: validation.error });
+      }
+
+      if (type === "OUT") {
+        const tz = "America/New_York";
+        const now = new Date();
+        const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+        const dayName = dayFormatter.format(now);
+        if (dayName === "Fri") {
+          const company = await storage.getCompany(1);
+          if (company) {
+            const weekRange = getWeekRange(company.weekStartDay, tz);
+            const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+            if (!existingCert) {
+              return res.status(403).json({ message: "Weekly hours certification required before clocking out on Friday.", requiresCertification: true });
+            }
+          }
+        }
       }
       
       // Create punch (no geolocation from portal)

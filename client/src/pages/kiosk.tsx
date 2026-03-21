@@ -32,6 +32,7 @@ export default function KioskPage() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showCertification, setShowCertification] = useState(false);
   const [certificationChecked, setCertificationChecked] = useState(false);
+  const [verifiedPin, setVerifiedPin] = useState("");
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
   const [capturedFaceImage, setCapturedFaceImage] = useState<string | null>(null);
   const [location, setLocation] = useState<{ lat: string; lng: string } | null>(null);
@@ -84,8 +85,9 @@ export default function KioskPage() {
       });
       return await response.json();
     },
-    onSuccess: (data: { employee: Employee }) => {
+    onSuccess: (data: { employee: Employee }, pinValue: string) => {
       setVerifiedEmployee(data.employee);
+      setVerifiedPin(pinValue);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       
       // Check if employee is admin - if so, show choice screen
@@ -300,11 +302,11 @@ export default function KioskPage() {
     queryKey: ["/api/kiosk/weekly-summary", verifiedEmployee?.id],
     queryFn: async () => {
       if (!verifiedEmployee) throw new Error("No employee");
-      const response = await fetch(`/api/kiosk/weekly-summary/${verifiedEmployee.id}`);
+      const response = await fetch(`/api/kiosk/weekly-summary/${verifiedEmployee.id}?pin=${encodeURIComponent(verifiedPin)}`);
       if (!response.ok) throw new Error("Failed to fetch");
       return response.json();
     },
-    enabled: showCertification && !!verifiedEmployee,
+    enabled: showCertification && !!verifiedEmployee && !!verifiedPin,
   });
 
   // Kiosk certification mutation
@@ -313,6 +315,7 @@ export default function KioskPage() {
       if (!verifiedEmployee) throw new Error("No employee verified");
       const response = await apiRequest("POST", "/api/kiosk/certify-week", {
         employeeId: verifiedEmployee.id,
+        pin: verifiedPin,
       });
       return await response.json();
     },
@@ -434,8 +437,11 @@ export default function KioskPage() {
 
   const resetKiosk = () => {
     setPin("");
+    setVerifiedPin("");
     setVerifiedEmployee(null);
     setShowSuccess(false);
+    setShowCertification(false);
+    setCertificationChecked(false);
     setLastPunchType(null);
     setCapturedFaceImage(null);
     setSelectedJobId(null);
