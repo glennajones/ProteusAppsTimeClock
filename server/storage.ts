@@ -1,7 +1,7 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
   companies, sites, jobs, employees, punches, systemSettings, activityLogs, punchAuditHistory,
-  companyFeatures, apiIntegrationKeys, payRateAuditHistory, outboundEvents,
+  companyFeatures, apiIntegrationKeys, payRateAuditHistory, weeklyCertifications, outboundEvents,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Job, type InsertJob,
@@ -13,6 +13,7 @@ import {
   type CompanyFeature, type InsertCompanyFeature,
   type ApiIntegrationKey, type InsertApiIntegrationKey,
   type PayRateAuditHistory, type InsertPayRateAuditHistory,
+  type WeeklyCertification, type InsertWeeklyCertification,
   type OutboundEvent, type InsertOutboundEvent
 } from "@shared/schema";
 import { db } from "./db";
@@ -90,6 +91,11 @@ export interface IStorage {
   // Pay Rate Audit History operations
   getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]>;
   createPayRateAuditHistory(audit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory>;
+  
+  // Weekly Certification operations
+  createWeeklyCertification(certification: InsertWeeklyCertification): Promise<WeeklyCertification>;
+  getWeeklyCertification(employeeId: number, weekStartDate: Date): Promise<WeeklyCertification | undefined>;
+  getWeeklyCertificationsByCompany(companyId: number, weekStartDate?: Date): Promise<WeeklyCertification[]>;
   
   // Outbound Event operations (for EPOCH connector with async retry)
   createOutboundEvent(event: InsertOutboundEvent): Promise<OutboundEvent>;
@@ -550,6 +556,40 @@ export class DatabaseStorage implements IStorage {
       .values(insertAudit)
       .returning();
     return audit;
+  }
+
+  // Weekly Certification operations
+  async createWeeklyCertification(insertCertification: InsertWeeklyCertification): Promise<WeeklyCertification> {
+    const [certification] = await db
+      .insert(weeklyCertifications)
+      .values(insertCertification)
+      .returning();
+    return certification;
+  }
+
+  async getWeeklyCertification(employeeId: number, weekStartDate: Date): Promise<WeeklyCertification | undefined> {
+    const [certification] = await db
+      .select()
+      .from(weeklyCertifications)
+      .where(
+        and(
+          eq(weeklyCertifications.employeeId, employeeId),
+          eq(weeklyCertifications.weekStartDate, weekStartDate)
+        )
+      );
+    return certification || undefined;
+  }
+
+  async getWeeklyCertificationsByCompany(companyId: number, weekStartDate?: Date): Promise<WeeklyCertification[]> {
+    const conditions = [eq(weeklyCertifications.companyId, companyId)];
+    if (weekStartDate) {
+      conditions.push(eq(weeklyCertifications.weekStartDate, weekStartDate));
+    }
+    return await db
+      .select()
+      .from(weeklyCertifications)
+      .where(and(...conditions))
+      .orderBy(desc(weeklyCertifications.certifiedAt));
   }
 
   // Outbound Event operations (for EPOCH connector with async retry)

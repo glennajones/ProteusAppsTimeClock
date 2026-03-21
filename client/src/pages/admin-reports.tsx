@@ -1,5 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { BarChart3, TrendingUp, Users, Clock, Download, Filter, Calendar, AlertTriangle, ChevronLeft, ChevronRight, ClipboardCheck } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,16 @@ interface JobReport {
   jobCode: string | null;
   totalHours: number;
   punchCount: number;
+}
+
+interface CertificationRecord {
+  id: number;
+  employeeId: number;
+  weekStartDate: string;
+  weekEndDate: string;
+  totalHours: string | number;
+  certifiedAt: string;
+  employeeName?: string;
 }
 
 type PeriodType = "day" | "week" | "pay-period" | "month";
@@ -271,6 +281,10 @@ export default function AdminReports() {
       if (!response.ok) throw new Error("Failed to fetch job breakdown");
       return response.json();
     },
+  });
+
+  const { data: certifications, isLoading: certsLoading } = useQuery<CertificationRecord[]>({
+    queryKey: ["/api/admin/certifications"],
   });
 
   const summary = summaryData?.summary;
@@ -735,18 +749,22 @@ export default function AdminReports() {
 
           {/* Tabs for different report views */}
           <Tabs defaultValue="summary" className="w-full">
-            <TabsList className="grid w-full grid-cols-3" data-testid="tabs-report-type">
+            <TabsList className="grid w-full grid-cols-4" data-testid="tabs-report-type">
               <TabsTrigger value="summary" data-testid="tab-summary">
                 <BarChart3 className="h-4 w-4 mr-2" />
                 Summary
               </TabsTrigger>
               <TabsTrigger value="daily" data-testid="tab-daily">
                 <Calendar className="h-4 w-4 mr-2" />
-                Daily Breakdown
+                Daily
               </TabsTrigger>
               <TabsTrigger value="job" data-testid="tab-job">
                 <Users className="h-4 w-4 mr-2" />
-                Job Breakdown
+                Job
+              </TabsTrigger>
+              <TabsTrigger value="certifications" data-testid="tab-certifications">
+                <ClipboardCheck className="h-4 w-4 mr-2" />
+                Certifications
               </TabsTrigger>
             </TabsList>
 
@@ -1058,6 +1076,62 @@ export default function AdminReports() {
                           {jobReports.reduce((sum, r) => sum + r.punchCount, 0)}
                         </TableCell>
                       </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* Certifications Tab Content */}
+            <TabsContent value="certifications" className="space-y-4">
+              {certsLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : !certifications || certifications.length === 0 ? (
+                <div className="text-center py-12 space-y-3">
+                  <div className="flex justify-center">
+                    <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                      <ClipboardCheck className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="font-semibold text-lg">No Certifications Yet</p>
+                    <p className="text-muted-foreground max-w-md mx-auto">
+                      Weekly hour certifications will appear here after employees certify their hours on Fridays.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="border rounded-md">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Employee</TableHead>
+                        <TableHead>Week</TableHead>
+                        <TableHead className="text-right">Total Hours</TableHead>
+                        <TableHead className="text-right">Certified At</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {certifications.map((cert) => (
+                        <TableRow key={cert.id} data-testid={`row-cert-${cert.id}`}>
+                          <TableCell className="font-medium">
+                            {cert.employeeName || `Employee #${cert.employeeId}`}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {new Date(cert.weekStartDate).toLocaleDateString()} - {new Date(cert.weekEndDate).toLocaleDateString()}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {Number(cert.totalHours).toFixed(2)} hrs
+                          </TableCell>
+                          <TableCell className="text-right text-muted-foreground">
+                            {new Date(cert.certifiedAt).toLocaleString()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
                     </TableBody>
                   </Table>
                 </div>

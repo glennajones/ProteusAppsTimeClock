@@ -156,6 +156,17 @@ export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
   source: varchar("source", { length: 32 }).$type<"manual" | "api_integration">().notNull().default("manual"),
 });
 
+// Weekly Certifications table (employee certifies weekly hour totals on Friday clock-out)
+export const weeklyCertifications = pgTable("weekly_certifications", {
+  id: serial("id").primaryKey(),
+  employeeId: integer("employee_id").notNull().references(() => employees.id),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  weekStartDate: timestamp("week_start_date", { withTimezone: true }).notNull(),
+  weekEndDate: timestamp("week_end_date", { withTimezone: true }).notNull(),
+  totalHours: numeric("total_hours", { precision: 10, scale: 2 }).notNull(),
+  certifiedAt: timestamp("certified_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
 // Outbound Events table (for EPOCH connector event emission with async retry)
 export const outboundEvents = pgTable("outbound_events", {
   id: serial("id").primaryKey(),
@@ -294,6 +305,17 @@ export const apiIntegrationKeysRelations = relations(apiIntegrationKeys, ({ one 
   }),
 }));
 
+export const weeklyCertificationsRelations = relations(weeklyCertifications, ({ one }) => ({
+  employee: one(employees, {
+    fields: [weeklyCertifications.employeeId],
+    references: [employees.id],
+  }),
+  company: one(companies, {
+    fields: [weeklyCertifications.companyId],
+    references: [companies.id],
+  }),
+}));
+
 export const payRateAuditHistoryRelations = relations(payRateAuditHistory, ({ one }) => ({
   company: one(companies, {
     fields: [payRateAuditHistory.companyId],
@@ -362,6 +384,11 @@ export const insertPayRateAuditHistorySchema = createInsertSchema(payRateAuditHi
   changedAt: true,
 });
 
+export const insertWeeklyCertificationSchema = createInsertSchema(weeklyCertifications).omit({
+  id: true,
+  certifiedAt: true,
+});
+
 export const insertOutboundEventSchema = createInsertSchema(outboundEvents).omit({
   id: true,
   createdAt: true,
@@ -400,6 +427,9 @@ export type InsertApiIntegrationKey = z.infer<typeof insertApiIntegrationKeySche
 
 export type PayRateAuditHistory = typeof payRateAuditHistory.$inferSelect;
 export type InsertPayRateAuditHistory = z.infer<typeof insertPayRateAuditHistorySchema>;
+
+export type WeeklyCertification = typeof weeklyCertifications.$inferSelect;
+export type InsertWeeklyCertification = z.infer<typeof insertWeeklyCertificationSchema>;
 
 export type OutboundEvent = typeof outboundEvents.$inferSelect;
 export type InsertOutboundEvent = z.infer<typeof insertOutboundEventSchema>;

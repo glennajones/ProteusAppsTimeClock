@@ -4,14 +4,24 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle, ChevronLeft, ChevronRight, History } from "lucide-react";
+import { Clock, LogOut, Calendar, TrendingUp, CheckCircle2, XCircle, Briefcase, AlertTriangle, HelpCircle, ChevronLeft, ChevronRight, History, ClipboardCheck } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { format, addDays, subDays, addWeeks, subWeeks } from "date-fns";
 import { Link } from "wouter";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { formatPunchTime, formatPunchDateTime, formatHours, calculateHoursFromPunches } from "@shared/rules";
 import type { Employee, Punch, Job, Company } from "@shared/schema";
+
+type WeeklySummary = {
+  weekStart: string;
+  weekEnd: string;
+  dailyBreakdown: { day: string; date: string; hours: number }[];
+  totalHours: number;
+  alreadyCertified: boolean;
+};
 
 type DashboardData = {
   currentlyIn: boolean;
@@ -52,6 +62,8 @@ type HistoryData = {
 export default function EmployeeDashboardPage() {
   const { toast } = useToast();
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
+  const [showCertificationDialog, setShowCertificationDialog] = useState(false);
+  const [certificationChecked, setCertificationChecked] = useState(false);
   
   // History navigation state
   const [historyPeriodType, setHistoryPeriodType] = useState<"week" | "pay-period">("week");
@@ -93,6 +105,49 @@ export default function EmployeeDashboardPage() {
     },
     retry: false,
   });
+
+  // Check if today is Friday (for certification)
+  const { data: fridayCheck } = useQuery<{ isFriday: boolean }>({
+    queryKey: ["/api/employee/check-friday"],
+    retry: false,
+  });
+
+  // Fetch weekly summary when certification dialog is open
+  const { data: weeklySummary, isLoading: isLoadingSummary } = useQuery<WeeklySummary>({
+    queryKey: ["/api/employee/weekly-summary"],
+    enabled: showCertificationDialog,
+    retry: false,
+  });
+
+  // Certification mutation
+  const certifyMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/employee/certify-week", {});
+      return await response.json();
+    },
+    onSuccess: () => {
+      setShowCertificationDialog(false);
+      setCertificationChecked(false);
+      punchMutation.mutate("OUT");
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to certify weekly hours",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleClockOut = () => {
+    const isFriday = fridayCheck?.isFriday || false;
+    if (isFriday && dashboard?.currentlyIn) {
+      setShowCertificationDialog(true);
+      setCertificationChecked(false);
+    } else {
+      punchMutation.mutate("OUT");
+    }
+  };
 
   // History navigation functions
   const navigatePeriod = (direction: "prev" | "next") => {
@@ -368,7 +423,7 @@ export default function EmployeeDashboardPage() {
                 size="lg"
                 variant={!currentlyIn ? "secondary" : "destructive"}
                 className="h-16 text-lg"
-                onClick={() => punchMutation.mutate("OUT")}
+                onClick={handleClockOut}
                 disabled={!currentlyIn || punchMutation.isPending || (dashboard?.jobTrackingMode !== "none" && jobsLoading)}
                 data-testid="button-clock-out"
               >
@@ -878,6 +933,94 @@ export default function EmployeeDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={showCertificationDialog} onOpenChange={(open) => {
+        setShowCertificationDialog(open);
+        if (!open) setCertificationChecked(false);
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ClipboardCheck className="h-5 w-5" />
+              Weekly Hours Certification
+            </DialogTitle>
+            <DialogDescription>
+              Please review and certify your weekly hours before clocking out.
+            </DialogDescription>
+          </DialogHeader>
+
+          {isLoadingSummary ? (
+            <div className="py-8 text-center text-muted-foreground">Loading weekly summary...</div>
+          ) : weeklySummary ? (
+            <div className="space-y-4">
+              <div className="text-sm text-muted-foreground">
+                Week of {new Date(weeklySummary.weekStart).toLocaleDateString()} - {new Date(weeklySummary.weekEnd).toLocaleDateString()}
+              </div>
+
+              <div className="rounded-lg border">
+                {weeklySummary.dailyBreakdown.map((day, i) => (
+                  <div
+                    key={day.date}
+                    className={`flex items-center justify-between gap-4 px-4 py-2 ${
+                      i < weeklySummary.dailyBreakdown.length - 1 ? "border-b" : ""
+                    }`}
+                    data-testid={`cert-day-${day.day.toLowerCase()}`}
+                  >
+                    <span className="text-sm font-medium">{day.day}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {new Date(day.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </span>
+                    <span className="text-sm font-mono font-semibold ml-auto">
+                      {formatHours(day.hours)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between p-3 rounded-lg bg-muted">
+                <span className="font-semibold">Total Weekly Hours</span>
+                <span className="text-xl font-bold font-mono" data-testid="text-cert-total">
+                  {formatHours(weeklySummary.totalHours)}
+                </span>
+              </div>
+
+              <div className="flex items-start gap-3 pt-2">
+                <Checkbox
+                  id="certify-hours"
+                  checked={certificationChecked}
+                  onCheckedChange={(checked) => setCertificationChecked(checked === true)}
+                  data-testid="checkbox-certify"
+                />
+                <label htmlFor="certify-hours" className="text-sm leading-relaxed cursor-pointer">
+                  I certify that the weekly hours shown above are accurate and complete to the best of my knowledge.
+                </label>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setShowCertificationDialog(false);
+                    setCertificationChecked(false);
+                  }}
+                  data-testid="button-cancel-cert"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  disabled={!certificationChecked || certifyMutation.isPending}
+                  onClick={() => certifyMutation.mutate()}
+                  data-testid="button-confirm-cert"
+                >
+                  {certifyMutation.isPending ? "Certifying..." : "Certify & Clock Out"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

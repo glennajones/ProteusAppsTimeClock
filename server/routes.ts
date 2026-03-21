@@ -2238,6 +2238,274 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
   
+  // GET /api/employee/weekly-summary - Get weekly punch summary for certification
+  app.get("/api/employee/weekly-summary", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches, getTodayRange } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dailyBreakdown: { day: string; date: string; hours: number }[] = [];
+
+      for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
+        const dayStart = new Date(d);
+        const dayEnd = new Date(d.getTime() + 86400000 - 1);
+        const dayPunches = weekPunches.filter(p => {
+          const pt = new Date(p.at);
+          return pt >= dayStart && pt <= dayEnd;
+        });
+        const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
+        dailyBreakdown.push({
+          day: dayNames[dayStart.getUTCDay()] || dayNames[dayStart.getDay()],
+          date: dayStart.toISOString().split("T")[0],
+          hours,
+        });
+      }
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+
+      res.json({
+        weekStart: weekRange.start.toISOString(),
+        weekEnd: weekRange.end.toISOString(),
+        dailyBreakdown,
+        totalHours,
+        alreadyCertified: !!existingCert,
+      });
+    } catch (error: any) {
+      console.error("Weekly summary error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch weekly summary" });
+    }
+  });
+
+  // POST /api/employee/certify-week - Submit weekly certification
+  app.post("/api/employee/certify-week", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const existing = await storage.getWeeklyCertification(employeeId, weekRange.start);
+      if (existing) {
+        return res.json({ certification: existing, message: "Already certified" });
+      }
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const certification = await storage.createWeeklyCertification({
+        employeeId,
+        companyId: employee.companyId,
+        weekStartDate: weekRange.start,
+        weekEndDate: weekRange.end,
+        totalHours: totalHours.toFixed(2),
+      });
+
+      res.json({ certification });
+    } catch (error: any) {
+      console.error("Certification error:", error);
+      res.status(400).json({ message: error.message || "Failed to certify" });
+    }
+  });
+
+  // GET /api/employee/check-friday - Check if today is Friday (for certification requirement)
+  app.get("/api/employee/check-friday", requireEmployee, async (req, res) => {
+    try {
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: tz,
+        weekday: "short",
+      });
+      const dayName = dayFormatter.format(now);
+      res.json({ isFriday: dayName === "Fri" });
+    } catch (error: any) {
+      res.status(400).json({ message: error.message || "Check failed" });
+    }
+  });
+
+  // GET /api/admin/certifications - Get weekly certifications for admin view
+  app.get("/api/admin/certifications", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1;
+      const { weekStart } = req.query;
+
+      let weekStartDate: Date | undefined;
+      if (weekStart) {
+        weekStartDate = new Date(weekStart as string);
+      }
+
+      const certifications = await storage.getWeeklyCertificationsByCompany(companyId, weekStartDate);
+
+      const enriched = await Promise.all(
+        certifications.map(async (cert) => {
+          const employee = await storage.getEmployee(cert.employeeId);
+          return {
+            ...cert,
+            employeeName: employee?.displayName || "Unknown",
+            employeeEmail: employee?.email || "",
+          };
+        })
+      );
+
+      res.json(enriched);
+    } catch (error: any) {
+      console.error("Certifications fetch error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch certifications" });
+    }
+  });
+
+  // GET /api/kiosk/weekly-summary/:employeeId - Get weekly summary for kiosk certification
+  app.get("/api/kiosk/weekly-summary/:employeeId", async (req, res) => {
+    try {
+      const employeeId = parseInt(req.params.employeeId);
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dailyBreakdown: { day: string; date: string; hours: number }[] = [];
+
+      for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
+        const dayStart = new Date(d);
+        const dayEnd = new Date(d.getTime() + 86400000 - 1);
+        const dayPunches = weekPunches.filter(p => {
+          const pt = new Date(p.at);
+          return pt >= dayStart && pt <= dayEnd;
+        });
+        const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
+        dailyBreakdown.push({
+          day: dayNames[dayStart.getUTCDay()] || dayNames[dayStart.getDay()],
+          date: dayStart.toISOString().split("T")[0],
+          hours,
+        });
+      }
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+      const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+
+      res.json({
+        weekStart: weekRange.start.toISOString(),
+        weekEnd: weekRange.end.toISOString(),
+        dailyBreakdown,
+        totalHours,
+        alreadyCertified: !!existingCert,
+      });
+    } catch (error: any) {
+      console.error("Kiosk weekly summary error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch weekly summary" });
+    }
+  });
+
+  // POST /api/kiosk/certify-week - Submit weekly certification from kiosk
+  app.post("/api/kiosk/certify-week", async (req, res) => {
+    try {
+      const { employeeId } = req.body;
+      if (!employeeId) {
+        return res.status(400).json({ message: "Employee ID required" });
+      }
+
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const existing = await storage.getWeeklyCertification(employeeId, weekRange.start);
+      if (existing) {
+        return res.json({ certification: existing, message: "Already certified" });
+      }
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const certification = await storage.createWeeklyCertification({
+        employeeId,
+        companyId: employee.companyId,
+        weekStartDate: weekRange.start,
+        weekEndDate: weekRange.end,
+        totalHours: totalHours.toFixed(2),
+      });
+
+      res.json({ certification });
+    } catch (error: any) {
+      console.error("Kiosk certification error:", error);
+      res.status(400).json({ message: error.message || "Failed to certify" });
+    }
+  });
+
   // POST /api/employee/punch - Clock in/out from employee portal
   app.post("/api/employee/punch", requireEmployee, async (req, res) => {
     try {

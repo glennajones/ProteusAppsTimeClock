@@ -59,7 +59,15 @@ Provides workforce insights and payroll-ready data export.
     - **Summary Report**: Per-employee totals for selected period. Supports CSV export.
     - **Daily Breakdown Report**: Granular day-by-day analysis by employee. Supports CSV export.
     - **Job Breakdown Report**: Total hours by job/position for selected period. Supports CSV export.
+    - **Certifications Report**: View all weekly hour certifications submitted by employees, including employee name, week range, total hours, and certification timestamp.
 - **Data Integrity**: Uses shared business logic with timezone handling and range-based capping.
+
+### Weekly Hours Certification
+Employees are prompted to certify their weekly hours when clocking out on Fridays. The certification flow:
+- **Employee Dashboard**: Friday clock-out triggers a dialog showing daily breakdown (Mon-Fri), total hours, and a certification checkbox. Employee must check the box before the clock-out proceeds.
+- **Kiosk**: Same flow with a full-screen certification page after PIN verification and clock-out attempt on Fridays.
+- **Database**: `weekly_certifications` table stores employee ID, week start/end dates, total hours, and certification timestamp.
+- **Admin Visibility**: Certifications tab in Reports shows all submitted certifications.
 
 ### Job/Shift Tracking System
 Three configurable modes for tracking time spent on different tasks or projects, set in Company Settings:
