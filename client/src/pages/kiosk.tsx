@@ -32,7 +32,7 @@ export default function KioskPage() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showCertification, setShowCertification] = useState(false);
   const [certificationChecked, setCertificationChecked] = useState(false);
-  const [verifiedPin, setVerifiedPin] = useState("");
+  const [kioskToken, setKioskToken] = useState("");
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
   const [capturedFaceImage, setCapturedFaceImage] = useState<string | null>(null);
   const [location, setLocation] = useState<{ lat: string; lng: string } | null>(null);
@@ -85,9 +85,9 @@ export default function KioskPage() {
       });
       return await response.json();
     },
-    onSuccess: (data: { employee: Employee }, pinValue: string) => {
+    onSuccess: (data: { employee: Employee; kioskToken?: string }) => {
       setVerifiedEmployee(data.employee);
-      setVerifiedPin(pinValue);
+      if (data.kioskToken) setKioskToken(data.kioskToken);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       
       // Check if employee is admin - if so, show choice screen
@@ -123,8 +123,9 @@ export default function KioskPage() {
       });
       return await response.json();
     },
-    onSuccess: (data: { employee: Employee }) => {
+    onSuccess: (data: { employee: Employee; kioskToken?: string }) => {
       setVerifiedEmployee(data.employee);
+      if (data.kioskToken) setKioskToken(data.kioskToken);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       stopCamera(); // Stop camera after successful verification
       
@@ -302,11 +303,14 @@ export default function KioskPage() {
     queryKey: ["/api/kiosk/weekly-summary", verifiedEmployee?.id],
     queryFn: async () => {
       if (!verifiedEmployee) throw new Error("No employee");
-      const response = await fetch(`/api/kiosk/weekly-summary/${verifiedEmployee.id}?pin=${encodeURIComponent(verifiedPin)}`);
+      const response = await apiRequest("POST", "/api/kiosk/weekly-summary", {
+        employeeId: verifiedEmployee.id,
+        kioskToken,
+      });
       if (!response.ok) throw new Error("Failed to fetch");
       return response.json();
     },
-    enabled: showCertification && !!verifiedEmployee && !!verifiedPin,
+    enabled: showCertification && !!verifiedEmployee && !!kioskToken,
   });
 
   // Kiosk certification mutation
@@ -315,7 +319,7 @@ export default function KioskPage() {
       if (!verifiedEmployee) throw new Error("No employee verified");
       const response = await apiRequest("POST", "/api/kiosk/certify-week", {
         employeeId: verifiedEmployee.id,
-        pin: verifiedPin,
+        kioskToken,
       });
       return await response.json();
     },
@@ -437,7 +441,7 @@ export default function KioskPage() {
 
   const resetKiosk = () => {
     setPin("");
-    setVerifiedPin("");
+    setKioskToken("");
     setVerifiedEmployee(null);
     setShowSuccess(false);
     setShowCertification(false);

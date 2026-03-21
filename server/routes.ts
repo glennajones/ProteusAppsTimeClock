@@ -9,6 +9,30 @@ import crypto from "crypto";
 import { emitPunchEvent, emitJobSwitchEvent, emitPunchEditedEvent } from "./event-emitter";
 import { requireProteusAuth } from "./trust-boundary";
 
+const kioskVerificationTokens = new Map<string, { employeeId: number; expiresAt: number }>();
+
+function generateKioskToken(employeeId: number): string {
+  const token = crypto.randomBytes(32).toString("hex");
+  kioskVerificationTokens.set(token, {
+    employeeId,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+  for (const [k, v] of kioskVerificationTokens) {
+    if (v.expiresAt < Date.now()) kioskVerificationTokens.delete(k);
+  }
+  return token;
+}
+
+function validateKioskToken(token: string, employeeId: number): boolean {
+  const entry = kioskVerificationTokens.get(token);
+  if (!entry) return false;
+  if (entry.expiresAt < Date.now()) {
+    kioskVerificationTokens.delete(token);
+    return false;
+  }
+  return entry.employeeId === employeeId;
+}
+
 // Authentication middleware for admin routes
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.session.adminId) {
@@ -106,7 +130,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req.session.adminRole = matchedEmployee.role;
       }
 
-      res.json({ employee: matchedEmployee });
+      const kioskToken = generateKioskToken(matchedEmployee.id);
+      res.json({ employee: matchedEmployee, kioskToken });
     } catch (error: any) {
       console.error("PIN verification error:", error);
       res.status(400).json({ message: error.message || "Verification failed" });
@@ -175,7 +200,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req.session.adminRole = matchedEmployee.role;
       }
 
-      res.json({ employee: matchedEmployee });
+      const kioskToken = generateKioskToken(matchedEmployee.id);
+      res.json({ employee: matchedEmployee, kioskToken });
     } catch (error: any) {
       console.error("Face verification error:", error);
       res.status(400).json({ message: error.message || "Verification failed" });
@@ -2410,23 +2436,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // GET /api/kiosk/weekly-summary/:employeeId - Get weekly summary for kiosk certification
-  // Secured: requires PIN in query for verification
-  app.get("/api/kiosk/weekly-summary/:employeeId", async (req, res) => {
+  // POST /api/kiosk/weekly-summary - Get weekly summary for kiosk certification
+  // Secured: requires kioskToken from verification
+  app.post("/api/kiosk/weekly-summary", async (req, res) => {
     try {
-      const employeeId = parseInt(req.params.employeeId);
+      const { employeeId, kioskToken } = req.body;
+      if (!employeeId || !kioskToken) {
+        return res.status(400).json({ message: "Employee ID and verification token required" });
+      }
+
+      if (!validateKioskToken(kioskToken, employeeId)) {
+        return res.status(401).json({ message: "Invalid or expired verification" });
+      }
+
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
-      }
-
-      const { pin } = req.query;
-      if (!pin || typeof pin !== "string") {
-        return res.status(401).json({ message: "PIN required" });
-      }
-      const isPinValid = await bcrypt.compare(pin, employee.pinHash);
-      if (!isPinValid) {
-        return res.status(401).json({ message: "Invalid PIN" });
       }
 
       const company = await storage.getCompany(1);
@@ -2483,25 +2508,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // POST /api/kiosk/certify-week - Submit weekly certification from kiosk
-  // Secured: requires PIN for verification
+  // Secured: requires kioskToken from verification
   app.post("/api/kiosk/certify-week", async (req, res) => {
     try {
-      const { employeeId, pin } = req.body;
-      if (!employeeId) {
-        return res.status(400).json({ message: "Employee ID required" });
+      const { employeeId, kioskToken } = req.body;
+      if (!employeeId || !kioskToken) {
+        return res.status(400).json({ message: "Employee ID and verification token required" });
+      }
+
+      if (!validateKioskToken(kioskToken, employeeId)) {
+        return res.status(401).json({ message: "Invalid or expired verification" });
       }
 
       const employee = await storage.getEmployee(employeeId);
       if (!employee) {
         return res.status(404).json({ message: "Employee not found" });
-      }
-
-      if (!pin || typeof pin !== "string") {
-        return res.status(401).json({ message: "PIN required" });
-      }
-      const isPinValid = await bcrypt.compare(pin, employee.pinHash);
-      if (!isPinValid) {
-        return res.status(401).json({ message: "Invalid PIN" });
       }
 
       const company = await storage.getCompany(1);
