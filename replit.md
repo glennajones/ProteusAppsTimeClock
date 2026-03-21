@@ -59,7 +59,15 @@ Provides workforce insights and payroll-ready data export.
     - **Summary Report**: Per-employee totals for selected period. Supports CSV export.
     - **Daily Breakdown Report**: Granular day-by-day analysis by employee. Supports CSV export.
     - **Job Breakdown Report**: Total hours by job/position for selected period. Supports CSV export.
+    - **Certifications Report**: View all weekly hour certifications submitted by employees, including employee name, week range, total hours, and certification timestamp.
 - **Data Integrity**: Uses shared business logic with timezone handling and range-based capping.
+
+### Weekly Hours Certification
+Employees are prompted to certify their weekly hours when clocking out on Fridays. The certification flow:
+- **Employee Dashboard**: Friday clock-out triggers a dialog showing daily breakdown (Mon-Fri), total hours, and a certification checkbox. Employee must check the box before the clock-out proceeds.
+- **Kiosk**: Same flow with a full-screen certification page after PIN verification and clock-out attempt on Fridays.
+- **Database**: `weekly_certifications` table stores employee ID, week start/end dates, total hours, and certification timestamp.
+- **Admin Visibility**: Certifications tab in Reports shows all submitted certifications.
 
 ### Job/Shift Tracking System
 Three configurable modes for tracking time spent on different tasks or projects, set in Company Settings:
@@ -67,6 +75,59 @@ Three configurable modes for tracking time spent on different tasks or projects,
 - **Select at Punch**: Employees select a job during clock-in or clock-out.
 - **Job Switching**: Employees can switch jobs while clocked in, automatically creating OUT/IN punch pairs.
 - **Implementation**: Jobs table with `company_id`, optional `job_id` in punches table. Admin interface for job management. Kiosk and portal adapt based on `jobTrackingMode`.
+
+### EPOCH Integration (External System)
+
+#### Trust Boundary (HMAC Authentication)
+Secure inter-app communication with signature verification:
+- **Required Headers**:
+    - `X-Proteus-Source`: Identifier for the calling system (e.g., "EPOCH")
+    - `X-Proteus-Signature`: HMAC-SHA256 signature of `{timestamp}.{payload}`
+    - `X-Proteus-Timestamp`: Unix timestamp (seconds)
+- **API Key Configuration**: Environment variable `PROTEUS_KEY_{SOURCE}` (e.g., `PROTEUS_KEY_EPOCH`)
+- **Signature Algorithm**: `HMAC-SHA256(timestamp + "." + JSON.stringify(payload), apiKey)`
+- **Timestamp Validation**: Rejects requests with >5 minute clock drift
+- **Implementation**: `server/trust-boundary.ts` with `requireProteusAuth` middleware
+
+#### WorkerPersona (Inbound Events)
+Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events from the external workforce management system.
+- **Schema**: Employees table has `canonical_id` (UUID, required, unique) to link with external system
+- **Webhook Endpoint**: `POST /api/webhooks/human-upserted` (protected by Proteus HMAC auth)
+- **Event Consumption**:
+    - If worker exists for canonicalId → update existing record
+    - If no worker exists → create new WorkerPersona
+- **Status Mapping**: External `status: "active"` → `clockStatus: enabled (active: true)`
+- **Idempotency**: Upsert operations are fully idempotent using canonicalId as the key
+- **Default Behavior**: New workers get empty pinHash (admin must set PIN), assigned to first site if not specified
+
+#### Event Emission (Outbound Events)
+Outbound event emission to EPOCH connector system for time/labor data synchronization.
+- **Event Types**: PUNCH_RECORDED, TIME_JOB_SWITCH, TIME_PUNCH_EDITED
+- **PUNCH_RECORDED Payload** (no PII beyond canonicalId):
+    ```json
+    {
+      "event": "PUNCH_RECORDED",
+      "canonicalId": "<uuid>",
+      "workerId": <number>,
+      "type": "IN" | "OUT",
+      "siteId": <number>,
+      "jobId": <number | null>,
+      "timestamp": "<ISO8601>",
+      "deviceId": "<string | null>"
+    }
+    ```
+- **Event Schema**: EPOCH-compliant structure with eventId, eventType, occurredAt, tenantId, sourceSystem, payload, schemaVersion
+- **Delivery Pattern**: Non-blocking fire-and-forget. Events emitted ONLY after successful DB transactions. Event emission never blocks punch operations.
+- **Failure Handling**: Failed deliveries persisted to `outbound_events` table with retry metadata (status, attemptCount, nextAttemptAt, lastError)
+- **Configuration**: Uses environment variables `EPOCH_API_URL` and `EPOCH_API_KEY` for API connectivity
+- **Kentro Sync**: Optional sync to Kentro via `KENTRO_URL` env var (fire-and-forget, non-blocking)
+- **Async Retry System**:
+    - Background worker runs every 60 seconds
+    - Exponential backoff: nextAttemptAt = now + (attemptCount^2) minutes
+    - MAX_ATTEMPTS = 10 before permanent failure
+    - Status transitions: pending → delivered (success) or failed (after 10 attempts)
+    - Events with nextAttemptAt <= now are eligible for retry
+- **Implementation**: `server/event-emitter.ts` contains `emitPunchEvent()`, `emitJobSwitchEvent()`, `emitPunchEditedEvent()`, `startRetryWorker()`, `retryPendingEvents()` helpers
 
 ## External Dependencies
 

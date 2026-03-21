@@ -1,0 +1,76 @@
+Here are all punch-related routes in server/routes.ts:
+
+1. POST /api/kiosk/punch (Lines 186-285)
+Main kiosk clock in/out endpoint:
+
+app.post("/api/kiosk/punch", async (req, res) => {
+  const { employeeId, siteId, type, pin, faceImageData, deviceId, lat, lng, jobId } = punchRequestSchema.parse(req.body);
+  
+  // Validates employee, site, company
+  // Authenticates via PIN or face recognition
+  // Validates geofence if configured
+  // Validates punch sequence (can't clock in twice)
+  
+  const punch = await storage.createPunch({
+    employeeId, siteId, type,
+    at: roundPunch(new Date()),
+    deviceId, lat, lng,
+    jobId: jobId ?? null,
+  });
+  // Emit event to EPOCH + Kentro
+  emitPunchEvent(punch, employee).catch(err => {
+    console.error("Failed to emit punch event:", err);
+  });
+  res.json({ punch });
+});
+2. POST /api/kiosk/switch-job (Lines 317-409)
+Job switching while clocked in:
+
+app.post("/api/kiosk/switch-job", async (req, res) => {
+  // Validates employee is clocked in
+  // Creates OUT punch for current job
+  const outPunch = await storage.createPunch({ employeeId, siteId, type: "OUT", ... });
+  
+  // Creates IN punch for new job
+  const inPunch = await storage.createPunch({ employeeId, siteId, type: "IN", jobId, ... });
+  // Emits job switch event
+  emitJobSwitchEvent(outPunch, inPunch, employee, fromJob, toJob);
+});
+3. POST /api/employee/punch (Lines 2230-2293)
+Employee portal clock in/out (session-authenticated):
+
+app.post("/api/employee/punch", requireEmployee, async (req, res) => {
+  const employeeId = req.session.employeeId;
+  const { type, jobId } = req.body;
+  
+  // Uses employee's assigned site
+  // Validates punch sequence
+  
+  const punch = await storage.createPunch({
+    employeeId,
+    siteId: employee.siteId,
+    type,
+    at: roundPunch(new Date()),
+    deviceId: "employee-portal",
+    jobId: jobId || null,
+  });
+  res.json({ punch });
+});
+4. PUT /api/admin/punches/:id (Lines 651-728)
+Admin punch editing with audit trail:
+
+app.put("/api/admin/punches/:id", requireAdmin, async (req, res) => {
+  // Creates audit history record
+  await storage.createPunchAuditHistory({ ... });
+  
+  // Updates the punch
+  const updatedPunch = await storage.updatePunch(punchId, updateData);
+  
+  // Emits punch edited event
+  emitPunchEditedEvent(updatedPunch, employee, adminId, changes, reason);
+});
+Key observations:
+
+Kiosk punch (/api/kiosk/punch) calls emitPunchEvent() ✅
+Employee portal punch (/api/employee/punch) does NOT call emitPunchEvent() ❌
+Job switch (/api/kiosk/switch-job) calls emitJobSwitchEvent() ✅

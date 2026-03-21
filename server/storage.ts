@@ -1,7 +1,7 @@
 // Referenced from javascript_database blueprint - adapted for timeclock
 import { 
   companies, sites, jobs, employees, punches, systemSettings, activityLogs, punchAuditHistory,
-  companyFeatures, apiIntegrationKeys, payRateAuditHistory,
+  companyFeatures, apiIntegrationKeys, payRateAuditHistory, weeklyCertifications, outboundEvents,
   type Company, type InsertCompany,
   type Site, type InsertSite,
   type Job, type InsertJob,
@@ -12,10 +12,12 @@ import {
   type PunchAuditHistory, type InsertPunchAuditHistory,
   type CompanyFeature, type InsertCompanyFeature,
   type ApiIntegrationKey, type InsertApiIntegrationKey,
-  type PayRateAuditHistory, type InsertPayRateAuditHistory
+  type PayRateAuditHistory, type InsertPayRateAuditHistory,
+  type WeeklyCertification, type InsertWeeklyCertification,
+  type OutboundEvent, type InsertOutboundEvent
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, gte, lte } from "drizzle-orm";
+import { eq, and, desc, gte, lte, lt } from "drizzle-orm";
 
 export interface IStorage {
   // Company operations
@@ -38,20 +40,23 @@ export interface IStorage {
   updateJob(id: number, data: Partial<Job>): Promise<Job | undefined>;
   deleteJob(id: number): Promise<boolean>;
   
-  // Employee operations
+  // Employee operations (WorkerPersona)
   getEmployee(id: number): Promise<Employee | undefined>;
   getEmployeeByEmail(email: string): Promise<Employee | undefined>;
+  getEmployeeByCanonicalId(canonicalId: string): Promise<Employee | undefined>;
   getEmployeesByCompany(companyId: number): Promise<Employee[]>;
   getEmployeesBySite(siteId: number): Promise<Employee[]>;
   getActiveEmployees(companyId: number): Promise<Employee[]>;
   createEmployee(employee: InsertEmployee): Promise<Employee>;
   updateEmployee(id: number, data: Partial<Employee>): Promise<Employee | undefined>;
+  upsertEmployeeByCanonicalId(canonicalId: string, data: Omit<InsertEmployee, 'canonicalId'>): Promise<{ employee: Employee; created: boolean }>;
   
   // Punch operations
   getPunch(id: number): Promise<Punch | undefined>;
   getPunchesByEmployee(employeeId: number, limit?: number): Promise<Punch[]>;
   getPunchesBySite(siteId: number, limit?: number): Promise<Punch[]>;
   getLastPunchForEmployee(employeeId: number): Promise<Punch | undefined>;
+  getEmployeeClockStatus(employeeId: number): Promise<"CLOCKED_IN" | "CLOCKED_OUT">;
   getPunchesByDateRange(companyId: number, startDate: Date, endDate: Date, employeeId?: number): Promise<Punch[]>;
   getPunchesByCompany(companyId: number, limit?: number): Promise<Punch[]>;
   createPunch(punch: InsertPunch): Promise<Punch>;
@@ -86,6 +91,16 @@ export interface IStorage {
   // Pay Rate Audit History operations
   getPayRateAuditHistory(companyId: number, employeeId?: number, jobId?: number): Promise<PayRateAuditHistory[]>;
   createPayRateAuditHistory(audit: InsertPayRateAuditHistory): Promise<PayRateAuditHistory>;
+  
+  // Weekly Certification operations
+  createWeeklyCertification(certification: InsertWeeklyCertification): Promise<WeeklyCertification>;
+  getWeeklyCertification(employeeId: number, weekStartDate: Date): Promise<WeeklyCertification | undefined>;
+  getWeeklyCertificationsByCompany(companyId: number, weekStartDate?: Date): Promise<WeeklyCertification[]>;
+  
+  // Outbound Event operations (for EPOCH connector with async retry)
+  createOutboundEvent(event: InsertOutboundEvent): Promise<OutboundEvent>;
+  getRetryableOutboundEvents(limit?: number): Promise<OutboundEvent[]>;
+  updateOutboundEvent(id: number, data: Partial<OutboundEvent>): Promise<OutboundEvent | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -232,6 +247,35 @@ export class DatabaseStorage implements IStorage {
     return employee || undefined;
   }
 
+  async getEmployeeByCanonicalId(canonicalId: string): Promise<Employee | undefined> {
+    const [employee] = await db
+      .select()
+      .from(employees)
+      .where(eq(employees.canonicalId, canonicalId));
+    return employee || undefined;
+  }
+
+  async upsertEmployeeByCanonicalId(
+    canonicalId: string,
+    data: Omit<InsertEmployee, 'canonicalId'>
+  ): Promise<{ employee: Employee; created: boolean }> {
+    // Check if employee exists with this canonicalId
+    const existing = await this.getEmployeeByCanonicalId(canonicalId);
+    
+    if (existing) {
+      // Update existing employee
+      const updated = await this.updateEmployee(existing.id, data);
+      return { employee: updated!, created: false };
+    } else {
+      // Create new employee
+      const created = await this.createEmployee({
+        ...data,
+        canonicalId,
+      });
+      return { employee: created, created: true };
+    }
+  }
+
   // Punch operations
   async getPunch(id: number): Promise<Punch | undefined> {
     const [punch] = await db.select().from(punches).where(eq(punches.id, id));
@@ -243,7 +287,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.employeeId, employeeId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
@@ -252,7 +296,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.siteId, siteId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
@@ -261,9 +305,14 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(eq(punches.employeeId, employeeId))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(1);
     return punch || undefined;
+  }
+
+  async getEmployeeClockStatus(employeeId: number): Promise<"CLOCKED_IN" | "CLOCKED_OUT"> {
+    const lastPunch = await this.getLastPunchForEmployee(employeeId);
+    return lastPunch?.type === "IN" ? "CLOCKED_IN" : "CLOCKED_OUT";
   }
 
   async createPunch(insertPunch: InsertPunch): Promise<Punch> {
@@ -319,7 +368,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(and(...conditions))
-      .orderBy(desc(punches.at));
+      .orderBy(desc(punches.id));
   }
 
   async getPunchesByCompany(companyId: number, limit: number = 1000): Promise<Punch[]> {
@@ -336,7 +385,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(punches)
       .where(inArray(punches.employeeId, employeeIds))
-      .orderBy(desc(punches.at))
+      .orderBy(desc(punches.id))
       .limit(limit);
   }
 
@@ -507,6 +556,73 @@ export class DatabaseStorage implements IStorage {
       .values(insertAudit)
       .returning();
     return audit;
+  }
+
+  // Weekly Certification operations
+  async createWeeklyCertification(insertCertification: InsertWeeklyCertification): Promise<WeeklyCertification> {
+    const [certification] = await db
+      .insert(weeklyCertifications)
+      .values(insertCertification)
+      .returning();
+    return certification;
+  }
+
+  async getWeeklyCertification(employeeId: number, weekStartDate: Date): Promise<WeeklyCertification | undefined> {
+    const [certification] = await db
+      .select()
+      .from(weeklyCertifications)
+      .where(
+        and(
+          eq(weeklyCertifications.employeeId, employeeId),
+          eq(weeklyCertifications.weekStartDate, weekStartDate)
+        )
+      );
+    return certification || undefined;
+  }
+
+  async getWeeklyCertificationsByCompany(companyId: number, weekStartDate?: Date): Promise<WeeklyCertification[]> {
+    const conditions = [eq(weeklyCertifications.companyId, companyId)];
+    if (weekStartDate) {
+      conditions.push(eq(weeklyCertifications.weekStartDate, weekStartDate));
+    }
+    return await db
+      .select()
+      .from(weeklyCertifications)
+      .where(and(...conditions))
+      .orderBy(desc(weeklyCertifications.certifiedAt));
+  }
+
+  // Outbound Event operations (for EPOCH connector with async retry)
+  async createOutboundEvent(insertEvent: InsertOutboundEvent): Promise<OutboundEvent> {
+    const [event] = await db
+      .insert(outboundEvents)
+      .values(insertEvent)
+      .returning();
+    return event;
+  }
+
+  async getRetryableOutboundEvents(limit: number = 100): Promise<OutboundEvent[]> {
+    const now = new Date();
+    return await db
+      .select()
+      .from(outboundEvents)
+      .where(
+        and(
+          eq(outboundEvents.status, "pending"),
+          lte(outboundEvents.nextAttemptAt, now)
+        )
+      )
+      .orderBy(outboundEvents.nextAttemptAt)
+      .limit(limit);
+  }
+
+  async updateOutboundEvent(id: number, data: Partial<OutboundEvent>): Promise<OutboundEvent | undefined> {
+    const [event] = await db
+      .update(outboundEvents)
+      .set(data)
+      .where(eq(outboundEvents.id, id))
+      .returning();
+    return event || undefined;
   }
 }
 

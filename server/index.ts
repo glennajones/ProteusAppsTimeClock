@@ -1,9 +1,16 @@
 import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { startRetryWorker } from "./event-emitter";
 
 const app = express();
+
+// Trust proxy in production (required for secure cookies behind reverse proxy)
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
 
 // Session configuration
 declare module 'express-session' {
@@ -14,8 +21,15 @@ declare module 'express-session' {
   }
 }
 
+// Configure session store
+const PgSession = connectPgSimple(session);
+
 // Set up session middleware
 app.use(session({
+  store: new PgSession({
+    conString: process.env.DATABASE_URL,
+    createTableIfMissing: true,
+  }),
   secret: process.env.SESSION_SECRET || "timeclock-dev-secret-change-in-production",
   resave: false,
   saveUninitialized: false,
@@ -100,5 +114,8 @@ app.use((req, res, next) => {
     reusePort: true,
   }, () => {
     log(`serving on port ${port}`);
+    
+    // Start the EPOCH event retry worker
+    startRetryWorker();
   });
 })();

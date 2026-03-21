@@ -88,7 +88,7 @@ export default function EmployeeLoginPage() {
                   key={num}
                   size="lg"
                   variant="outline"
-                  className="h-16 text-2xl font-semibold"
+                  className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                   onClick={() => handlePinClick(num.toString())}
                   disabled={loginMutation.isPending || pin.length >= 4}
                   data-testid={`button-${num}`}
@@ -101,7 +101,7 @@ export default function EmployeeLoginPage() {
               <Button
                 size="lg"
                 variant="outline"
-                className="h-16 text-2xl font-semibold"
+                className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={() => handlePinClick("0")}
                 disabled={loginMutation.isPending || pin.length >= 4}
                 data-testid="button-0"

@@ -3,12 +3,21 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace, Briefcase, KeyRound, UserCircle } from "lucide-react";
-import { formatPunchTime } from "@shared/rules";
+import { Clock, Delete, CheckCircle2, XCircle, MapPin, AlertCircle, Camera, RotateCw, ScanFace, Briefcase, KeyRound, UserCircle, ClipboardCheck } from "lucide-react";
+import { formatPunchTime, formatHours } from "@shared/rules";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Employee, Site as BaseSite, Punch, Company, Job } from "@shared/schema";
 import { Link } from "wouter";
+
+type WeeklySummary = {
+  weekStart: string;
+  weekEnd: string;
+  dailyBreakdown: { day: string; date: string; hours: number }[];
+  totalHours: number;
+  alreadyCertified: boolean;
+};
 
 // Extend Site type to include authMethod from company
 type Site = BaseSite & {
@@ -19,8 +28,11 @@ export default function KioskPage() {
   const [pin, setPin] = useState("");
   const [siteId] = useState(1); // Default site for MVP
   const [verifiedEmployee, setVerifiedEmployee] = useState<Employee | null>(null);
-  const [showAdminChoice, setShowAdminChoice] = useState(false); // New state for admin choice screen
+  const [showAdminChoice, setShowAdminChoice] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [showCertification, setShowCertification] = useState(false);
+  const [certificationChecked, setCertificationChecked] = useState(false);
+  const [kioskToken, setKioskToken] = useState("");
   const [lastPunchType, setLastPunchType] = useState<"IN" | "OUT" | null>(null);
   const [capturedFaceImage, setCapturedFaceImage] = useState<string | null>(null);
   const [location, setLocation] = useState<{ lat: string; lng: string } | null>(null);
@@ -73,8 +85,9 @@ export default function KioskPage() {
       });
       return await response.json();
     },
-    onSuccess: (data: { employee: Employee }) => {
+    onSuccess: (data: { employee: Employee; kioskToken?: string }) => {
       setVerifiedEmployee(data.employee);
+      if (data.kioskToken) setKioskToken(data.kioskToken);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       
       // Check if employee is admin - if so, show choice screen
@@ -110,8 +123,9 @@ export default function KioskPage() {
       });
       return await response.json();
     },
-    onSuccess: (data: { employee: Employee }) => {
+    onSuccess: (data: { employee: Employee; kioskToken?: string }) => {
       setVerifiedEmployee(data.employee);
+      if (data.kioskToken) setKioskToken(data.kioskToken);
       queryClient.invalidateQueries({ queryKey: [`/api/employees/${data.employee.id}/status`] });
       stopCamera(); // Stop camera after successful verification
       
@@ -273,6 +287,56 @@ export default function KioskPage() {
     },
   });
 
+  // Check if today is Friday
+  const isFriday = (() => {
+    const tz = "America/New_York";
+    const now = new Date();
+    const dayFormatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      weekday: "short",
+    });
+    return dayFormatter.format(now) === "Fri";
+  })();
+
+  // Fetch weekly summary for certification
+  const { data: kioskWeeklySummary, isLoading: isLoadingKioskSummary } = useQuery<WeeklySummary>({
+    queryKey: ["/api/kiosk/weekly-summary", verifiedEmployee?.id],
+    queryFn: async () => {
+      if (!verifiedEmployee) throw new Error("No employee");
+      const response = await apiRequest("POST", "/api/kiosk/weekly-summary", {
+        employeeId: verifiedEmployee.id,
+        kioskToken,
+      });
+      if (!response.ok) throw new Error("Failed to fetch");
+      return response.json();
+    },
+    enabled: showCertification && !!verifiedEmployee && !!kioskToken,
+  });
+
+  // Kiosk certification mutation
+  const kioskCertifyMutation = useMutation({
+    mutationFn: async () => {
+      if (!verifiedEmployee) throw new Error("No employee verified");
+      const response = await apiRequest("POST", "/api/kiosk/certify-week", {
+        employeeId: verifiedEmployee.id,
+        kioskToken,
+      });
+      return await response.json();
+    },
+    onSuccess: () => {
+      setShowCertification(false);
+      setCertificationChecked(false);
+      punchMutation.mutate("OUT");
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Certification Failed",
+        description: error.message || "Please try again",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Punch mutation
   const punchMutation = useMutation({
     mutationFn: async (type: "IN" | "OUT") => {
@@ -377,8 +441,11 @@ export default function KioskPage() {
 
   const resetKiosk = () => {
     setPin("");
+    setKioskToken("");
     setVerifiedEmployee(null);
     setShowSuccess(false);
+    setShowCertification(false);
+    setCertificationChecked(false);
     setLastPunchType(null);
     setCapturedFaceImage(null);
     setSelectedJobId(null);
@@ -408,8 +475,106 @@ export default function KioskPage() {
   }, [verifiedEmployee, showSuccess, location, locationError, site]);
 
   const handlePunch = (type: "IN" | "OUT") => {
+    if (type === "OUT" && isFriday && employeeStatus?.currentlyIn) {
+      setShowCertification(true);
+      setCertificationChecked(false);
+      return;
+    }
     punchMutation.mutate(type);
   };
+
+  // Weekly certification screen for kiosk
+  if (showCertification && verifiedEmployee) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="w-full max-w-lg">
+          <CardHeader className="text-center">
+            <CardTitle className="flex items-center justify-center gap-2 text-xl">
+              <ClipboardCheck className="h-6 w-6" />
+              Weekly Hours Certification
+            </CardTitle>
+            <p className="text-sm text-muted-foreground mt-1">
+              {verifiedEmployee.displayName} — Please review and certify your hours.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {isLoadingKioskSummary ? (
+              <div className="py-8 text-center text-muted-foreground">Loading weekly summary...</div>
+            ) : kioskWeeklySummary ? (
+              <>
+                <div className="text-sm text-muted-foreground text-center">
+                  Week of {new Date(kioskWeeklySummary.weekStart).toLocaleDateString()} - {new Date(kioskWeeklySummary.weekEnd).toLocaleDateString()}
+                </div>
+
+                <div className="rounded-lg border">
+                  {kioskWeeklySummary.dailyBreakdown.map((day, i) => (
+                    <div
+                      key={day.date}
+                      className={`flex items-center justify-between gap-4 px-4 py-3 ${
+                        i < kioskWeeklySummary.dailyBreakdown.length - 1 ? "border-b" : ""
+                      }`}
+                      data-testid={`kiosk-cert-day-${day.day.toLowerCase()}`}
+                    >
+                      <span className="text-sm font-medium">{day.day}</span>
+                      <span className="text-sm text-muted-foreground">
+                        {new Date(day.date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      </span>
+                      <span className="text-sm font-mono font-semibold ml-auto">
+                        {formatHours(day.hours)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between p-4 rounded-lg bg-muted">
+                  <span className="font-semibold text-lg">Total</span>
+                  <span className="text-2xl font-bold font-mono" data-testid="text-kiosk-cert-total">
+                    {formatHours(kioskWeeklySummary.totalHours)}
+                  </span>
+                </div>
+
+                <div className="flex items-start gap-3 pt-2">
+                  <Checkbox
+                    id="kiosk-certify-hours"
+                    checked={certificationChecked}
+                    onCheckedChange={(checked) => setCertificationChecked(checked === true)}
+                    data-testid="checkbox-kiosk-certify"
+                  />
+                  <label htmlFor="kiosk-certify-hours" className="text-sm leading-relaxed cursor-pointer">
+                    I certify that the weekly hours shown above are accurate and complete to the best of my knowledge.
+                  </label>
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => {
+                      setShowCertification(false);
+                      setCertificationChecked(false);
+                    }}
+                    data-testid="button-kiosk-cancel-cert"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    className="flex-1"
+                    disabled={!certificationChecked || kioskCertifyMutation.isPending}
+                    onClick={() => kioskCertifyMutation.mutate()}
+                    data-testid="button-kiosk-confirm-cert"
+                  >
+                    {kioskCertifyMutation.isPending ? "Certifying..." : "Certify & Clock Out"}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="py-8 text-center text-muted-foreground">Unable to load weekly summary.</div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   // Success confirmation screen
   if (showSuccess && lastPunchType) {
@@ -849,18 +1014,15 @@ export default function KioskPage() {
             {/* PIN display */}
             <div className="text-center">
               <p className="text-sm font-medium text-muted-foreground mb-3">Enter Your PIN</p>
-              <div className="flex justify-center gap-4" data-testid="pin-display">
+              <div className="flex justify-center gap-3" data-testid="pin-display">
                 {[0, 1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="h-14 w-14 rounded-lg border-2 flex items-center justify-center bg-card"
-                  >
-                    {pin[i] ? (
-                      <div className="h-3 w-3 rounded-full bg-foreground" />
-                    ) : (
-                      <div className="h-3 w-3 rounded-full border-2 border-muted" />
-                    )}
-                  </div>
+                    className="h-4 w-4 rounded-full border-2 border-primary transition-colors"
+                    style={{
+                      backgroundColor: i < pin.length ? "hsl(var(--primary))" : "transparent",
+                    }}
+                  />
                 ))}
               </div>
             </div>
@@ -872,7 +1034,7 @@ export default function KioskPage() {
                   key={num}
                   variant="outline"
                   size="lg"
-                  className="h-16 text-2xl font-semibold hover-elevate active-elevate-2"
+                  className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                   onClick={() => handleNumberClick(num)}
                   disabled={verifyPinMutation.isPending}
                   data-testid={`button-pin-${num}`}
@@ -884,7 +1046,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 hover-elevate active-elevate-2"
+                className="h-16 hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={handleClear}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-clear"
@@ -895,7 +1057,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 text-2xl font-semibold hover-elevate active-elevate-2"
+                className="h-16 text-2xl font-semibold hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={() => handleNumberClick("0")}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-pin-0"
@@ -906,7 +1068,7 @@ export default function KioskPage() {
               <Button
                 variant="outline"
                 size="lg"
-                className="h-16 hover-elevate active-elevate-2"
+                className="h-16 hover-elevate active-elevate-2 shadow-md bg-gradient-to-b from-background to-muted/30 border-b-2 active:shadow-sm active:translate-y-px"
                 onClick={handleBackspace}
                 disabled={verifyPinMutation.isPending}
                 data-testid="button-backspace"

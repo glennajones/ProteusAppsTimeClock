@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, serial, varchar, integer, boolean, timestamp, numeric } from "drizzle-orm/pg-core";
+import { pgTable, serial, varchar, integer, boolean, timestamp, numeric, uuid } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ export const companies = pgTable("companies", {
   payPeriodStartDate: timestamp("pay_period_start_date", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
   weekStartDay: integer("week_start_day").notNull().default(0), // 0 = Sunday, 1 = Monday, etc.
   jobTrackingMode: varchar("job_tracking_mode", { length: 32 }).$type<"none" | "select_at_punch" | "job_switching">().notNull().default("none"),
+  requireWeeklyCertification: boolean("require_weekly_certification").default(false).notNull(),
 });
 
 // Sites table
@@ -41,9 +42,10 @@ export const jobs = pgTable("jobs", {
   defaultPayRate: numeric("default_pay_rate", { precision: 10, scale: 2 }),
 });
 
-// Employees table
+// Employees table (WorkerPersona - created via HUMAN_UPSERTED events)
 export const employees = pgTable("employees", {
   id: serial("id").primaryKey(),
+  canonicalId: uuid("canonical_id").notNull().unique().default(sql`gen_random_uuid()`), // External system's canonical ID for this worker
   companyId: integer("company_id").notNull().references(() => companies.id),
   siteId: integer("site_id").references(() => sites.id),
   displayName: varchar("display_name", { length: 64 }).notNull(),
@@ -51,7 +53,7 @@ export const employees = pgTable("employees", {
   pinHash: varchar("pin_hash", { length: 128 }).notNull(),
   faceTemplateUrl: varchar("face_template_url", { length: 512 }),
   role: varchar("role", { length: 16 }).$type<"employee" | "admin" | "payroll_admin">().notNull().default("employee"),
-  active: boolean("active").default(true).notNull(),
+  active: boolean("active").default(true).notNull(), // clockStatus: active → enabled (true)
   payRate: numeric("pay_rate", { precision: 10, scale: 2 }),
 });
 
@@ -153,6 +155,37 @@ export const payRateAuditHistory = pgTable("pay_rate_audit_history", {
   newRate: numeric("new_rate", { precision: 10, scale: 2 }),
   reason: varchar("reason", { length: 500 }),
   source: varchar("source", { length: 32 }).$type<"manual" | "api_integration">().notNull().default("manual"),
+});
+
+// Weekly Certifications table (employee certifies weekly hour totals on Friday clock-out)
+export const weeklyCertifications = pgTable("weekly_certifications", {
+  id: serial("id").primaryKey(),
+  employeeId: integer("employee_id").notNull().references(() => employees.id),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  weekStartDate: timestamp("week_start_date", { withTimezone: true }).notNull(),
+  weekEndDate: timestamp("week_end_date", { withTimezone: true }).notNull(),
+  totalHours: numeric("total_hours", { precision: 10, scale: 2 }).notNull(),
+  certifiedAt: timestamp("certified_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// Outbound Events table (for EPOCH connector event emission with async retry)
+export const outboundEvents = pgTable("outbound_events", {
+  id: serial("id").primaryKey(),
+  eventId: varchar("event_id", { length: 64 }).notNull(), // UUID
+  eventType: varchar("event_type", { length: 64 }).$type<"PUNCH_RECORDED" | "TIME_JOB_SWITCH" | "TIME_PUNCH_EDITED">().notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  tenantId: integer("tenant_id").notNull(), // companyId
+  sourceSystem: varchar("source_system", { length: 32 }).notNull().default("time_clock"),
+  payload: varchar("payload", { length: 4000 }).notNull(), // JSON stringified payload
+  schemaVersion: integer("schema_version").notNull().default(1),
+  targetUrl: varchar("target_url", { length: 500 }), // EPOCH API URL
+  headers: varchar("headers", { length: 1000 }), // JSON stringified headers
+  status: varchar("status", { length: 16 }).$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+  lastError: varchar("last_error", { length: 500 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 // Relations
@@ -273,6 +306,17 @@ export const apiIntegrationKeysRelations = relations(apiIntegrationKeys, ({ one 
   }),
 }));
 
+export const weeklyCertificationsRelations = relations(weeklyCertifications, ({ one }) => ({
+  employee: one(employees, {
+    fields: [weeklyCertifications.employeeId],
+    references: [employees.id],
+  }),
+  company: one(companies, {
+    fields: [weeklyCertifications.companyId],
+    references: [companies.id],
+  }),
+}));
+
 export const payRateAuditHistoryRelations = relations(payRateAuditHistory, ({ one }) => ({
   company: one(companies, {
     fields: [payRateAuditHistory.companyId],
@@ -341,6 +385,16 @@ export const insertPayRateAuditHistorySchema = createInsertSchema(payRateAuditHi
   changedAt: true,
 });
 
+export const insertWeeklyCertificationSchema = createInsertSchema(weeklyCertifications).omit({
+  id: true,
+  certifiedAt: true,
+});
+
+export const insertOutboundEventSchema = createInsertSchema(outboundEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
 export type Company = typeof companies.$inferSelect;
 export type InsertCompany = z.infer<typeof insertCompanySchema>;
@@ -374,6 +428,12 @@ export type InsertApiIntegrationKey = z.infer<typeof insertApiIntegrationKeySche
 
 export type PayRateAuditHistory = typeof payRateAuditHistory.$inferSelect;
 export type InsertPayRateAuditHistory = z.infer<typeof insertPayRateAuditHistorySchema>;
+
+export type WeeklyCertification = typeof weeklyCertifications.$inferSelect;
+export type InsertWeeklyCertification = z.infer<typeof insertWeeklyCertificationSchema>;
+
+export type OutboundEvent = typeof outboundEvents.$inferSelect;
+export type InsertOutboundEvent = z.infer<typeof insertOutboundEventSchema>;
 
 // Additional schemas for API operations
 export const pinVerificationSchema = z.object({

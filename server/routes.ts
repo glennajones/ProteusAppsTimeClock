@@ -2,10 +2,36 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import bcrypt from "bcrypt";
-import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence } from "@shared/rules";
+import { roundPunch, hasOpenShift, validatePunchSequence, validateGeofence, getWeekRange } from "@shared/rules";
 import { punchRequestSchema, pinVerificationSchema, type Punch, updatePayRateSchema, activateLicenseSchema, createApiKeySchema, updateApiIntegrationPayRatesSchema } from "@shared/schema";
 import { validateLicenseKey, isFeatureEnabled } from "@shared/licensing";
 import crypto from "crypto";
+import { emitPunchEvent, emitJobSwitchEvent, emitPunchEditedEvent } from "./event-emitter";
+import { requireProteusAuth } from "./trust-boundary";
+
+const kioskVerificationTokens = new Map<string, { employeeId: number; expiresAt: number }>();
+
+function generateKioskToken(employeeId: number): string {
+  const token = crypto.randomBytes(32).toString("hex");
+  kioskVerificationTokens.set(token, {
+    employeeId,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+  for (const [k, v] of kioskVerificationTokens) {
+    if (v.expiresAt < Date.now()) kioskVerificationTokens.delete(k);
+  }
+  return token;
+}
+
+function validateKioskToken(token: string, employeeId: number): boolean {
+  const entry = kioskVerificationTokens.get(token);
+  if (!entry) return false;
+  if (entry.expiresAt < Date.now()) {
+    kioskVerificationTokens.delete(token);
+    return false;
+  }
+  return entry.employeeId === employeeId;
+}
 
 // Authentication middleware for admin routes
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -104,7 +130,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req.session.adminRole = matchedEmployee.role;
       }
 
-      res.json({ employee: matchedEmployee });
+      const kioskToken = generateKioskToken(matchedEmployee.id);
+      res.json({ employee: matchedEmployee, kioskToken });
     } catch (error: any) {
       console.error("PIN verification error:", error);
       res.status(400).json({ message: error.message || "Verification failed" });
@@ -173,7 +200,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         req.session.adminRole = matchedEmployee.role;
       }
 
-      res.json({ employee: matchedEmployee });
+      const kioskToken = generateKioskToken(matchedEmployee.id);
+      res.json({ employee: matchedEmployee, kioskToken });
     } catch (error: any) {
       console.error("Face verification error:", error);
       res.status(400).json({ message: error.message || "Verification failed" });
@@ -255,19 +283,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: validation.error });
       }
 
+      if (type === "OUT" && company.requireWeeklyCertification) {
+        const tz = "America/New_York";
+        const punchNow = new Date();
+        const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+        const dayName = dayFormatter.format(punchNow);
+        if (dayName === "Fri") {
+          const weekRange = getWeekRange(company.weekStartDay, tz);
+          const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+          if (!existingCert) {
+            return res.status(403).json({ message: "Weekly hours certification required before clocking out on Friday.", requiresCertification: true });
+          }
+        }
+      }
+
       // Create punch with rounded timestamp
       const now = new Date();
       const roundedTime = roundPunch(now);
+
+      // Ensure deviceId is present
+      const finalDeviceId = deviceId || "kiosk-default";
+
+      // Debug visibility
+      console.log("[TIMECLOCK] Kiosk punch received:", {
+        employeeId,
+        type,
+        siteId,
+        finalDeviceId,
+        time: new Date().toISOString()
+      });
 
       const punch = await storage.createPunch({
         employeeId,
         siteId,
         type,
         at: roundedTime,
-        deviceId,
+        deviceId: finalDeviceId,
         lat,
         lng,
         jobId: jobId ?? null,
+      });
+
+      // Emit PUNCH_RECORDED event to EPOCH after successful punch
+      emitPunchEvent(punch, employee).catch(err => {
+        console.error("Failed to emit punch event:", err);
       });
 
       res.json({ punch });
@@ -368,7 +427,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const roundedTime = roundPunch(now);
       const lastPunch = recentPunches[0];
 
-      await storage.createPunch({
+      const outPunch = await storage.createPunch({
         employeeId,
         siteId,
         type: "OUT",
@@ -377,7 +436,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
 
       // Create IN punch for new job
-      const newPunch = await storage.createPunch({
+      const inPunch = await storage.createPunch({
         employeeId,
         siteId,
         type: "IN",
@@ -385,7 +444,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         jobId: jobId ?? null,
       });
 
-      res.json({ punch: newPunch, message: "Job switched successfully" });
+      // Emit job switch event to EPOCH
+      const fromJob = lastPunch?.jobId ? await storage.getJob(lastPunch.jobId) : null;
+      const toJob = jobId ? await storage.getJob(jobId) : null;
+      if (toJob) {
+        emitJobSwitchEvent(outPunch, inPunch, employee, fromJob || null, toJob).catch(err => {
+          console.error("Failed to emit job switch event:", err);
+        });
+      }
+
+      res.json({ punch: inPunch, message: "Job switched successfully" });
     } catch (error: any) {
       console.error("Job switch error:", error);
       res.status(400).json({ message: error.message || "Job switch failed" });
@@ -684,6 +752,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         details: `Updated punch for employee ${existingPunch.employeeId}`,
       });
 
+      // Emit punch edited event to EPOCH
+      const employee = await storage.getEmployee(existingPunch.employeeId);
+      if (employee) {
+        const changes: { field: string; oldValue: string | null; newValue: string | null }[] = [];
+        if (validatedData.type !== undefined && validatedData.type !== existingPunch.type) {
+          changes.push({ field: "type", oldValue: existingPunch.type, newValue: validatedData.type });
+        }
+        if (validatedData.at !== undefined && new Date(validatedData.at).toISOString() !== existingPunch.at.toISOString()) {
+          changes.push({ field: "at", oldValue: existingPunch.at.toISOString(), newValue: validatedData.at });
+        }
+        if (validatedData.jobId !== undefined && validatedData.jobId !== existingPunch.jobId) {
+          changes.push({ field: "jobId", oldValue: String(existingPunch.jobId), newValue: String(validatedData.jobId) });
+        }
+        if (changes.length > 0) {
+          emitPunchEditedEvent(updatedPunch, employee, req.session.adminId!, changes, validatedData.reason).catch(err => {
+            console.error("Failed to emit punch edited event:", err);
+          });
+        }
+      }
+
       res.json({ punch: updatedPunch });
     } catch (error: any) {
       console.error("Update punch error:", error);
@@ -711,7 +799,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // PUT /api/admin/company/settings - Update company settings
   app.put("/api/admin/company/settings", requireAdmin, async (req, res) => {
     try {
-      const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode } = req.body;
+      const { payPeriodType, payPeriodStartDate, weekStartDay, jobTrackingMode, requireWeeklyCertification } = req.body;
       
       const updateData: Partial<any> = {};
       
@@ -719,6 +807,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (payPeriodStartDate !== undefined) updateData.payPeriodStartDate = new Date(payPeriodStartDate);
       if (weekStartDay !== undefined) updateData.weekStartDay = parseInt(weekStartDay);
       if (jobTrackingMode !== undefined) updateData.jobTrackingMode = jobTrackingMode;
+      if (requireWeeklyCertification !== undefined) updateData.requireWeeklyCertification = requireWeeklyCertification;
       
       // Single-tenant: always use companyId=1
       const company = await storage.updateCompany(1, updateData);
@@ -2086,7 +2175,440 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(400).json({ message: error.message || "Failed to fetch dashboard data" });
     }
   });
+
+  // GET /api/employee/history - Get employee historical timesheet data
+  app.get("/api/employee/history", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+      
+      // Get query parameters
+      const periodType = (req.query.periodType as string) || "week";
+      const selectedDate = req.query.selectedDate as string;
+      
+      // Get employee
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+      
+      // Get company for pay period settings
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+      
+      const { getWeekRange, getPayPeriodRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const tz = "America/New_York"; // TODO: Use site timezone
+      
+      // Parse selected date or use current date
+      const baseDate = selectedDate ? new Date(selectedDate) : new Date();
+      
+      let startDate: Date;
+      let endDate: Date;
+      
+      if (periodType === "week") {
+        const weekRange = getWeekRange(company.weekStartDay, tz, baseDate);
+        startDate = weekRange.start;
+        endDate = weekRange.end;
+      } else if (periodType === "pay-period") {
+        const payPeriodRange = getPayPeriodRange(
+          company.payPeriodType,
+          new Date(company.payPeriodStartDate),
+          company.weekStartDay,
+          tz,
+          baseDate
+        );
+        startDate = payPeriodRange.start;
+        endDate = payPeriodRange.end;
+      } else {
+        // Default to week
+        const weekRange = getWeekRange(company.weekStartDay, tz, baseDate);
+        startDate = weekRange.start;
+        endDate = weekRange.end;
+      }
+      
+      // Get punches for the date range (use companyId=1 for single-tenant)
+      const allPunches = await storage.getPunchesByDateRange(1, startDate, endDate, employeeId);
+      
+      // Sort chronologically for calculation
+      const sortedPunches = [...allPunches].sort((a, b) => 
+        new Date(a.at).getTime() - new Date(b.at).getTime()
+      );
+      
+      // Calculate total hours
+      const totalHours = calculateHoursFromPunches(sortedPunches);
+      
+      // Calculate hours by job
+      let hoursByJob: Record<number, number> = {};
+      if (company.jobTrackingMode !== "none") {
+        const punchesByJob = sortedPunches.reduce((acc, punch) => {
+          const jobKey = punch.jobId || 0;
+          if (!acc[jobKey]) acc[jobKey] = [];
+          acc[jobKey].push(punch);
+          return acc;
+        }, {} as Record<number, typeof sortedPunches>);
+        
+        for (const [jobKey, jobPunches] of Object.entries(punchesByJob)) {
+          const sorted = jobPunches.sort((a, b) => 
+            new Date(a.at).getTime() - new Date(b.at).getTime()
+          );
+          hoursByJob[Number(jobKey)] = calculateHoursFromPunches(sorted);
+        }
+      }
+      
+      // Return punches sorted newest first for display
+      const punches = [...allPunches].sort((a, b) => 
+        new Date(b.at).getTime() - new Date(a.at).getTime()
+      );
+      
+      res.json({
+        periodType,
+        period: {
+          start: startDate.toISOString(),
+          end: endDate.toISOString(),
+          payPeriodType: company.payPeriodType,
+        },
+        totalHours,
+        hoursByJob,
+        punches,
+        jobTrackingMode: company.jobTrackingMode,
+      });
+    } catch (error: any) {
+      console.error("History fetch error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch history" });
+    }
+  });
   
+  // GET /api/employee/weekly-summary - Get weekly punch summary for certification
+  app.get("/api/employee/weekly-summary", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches, getTodayRange } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dailyBreakdown: { day: string; date: string; hours: number }[] = [];
+
+      for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
+        const dayStart = new Date(d);
+        const dayOfWeek = dayStart.getUTCDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) continue;
+        const dayEnd = new Date(d.getTime() + 86400000 - 1);
+        const dayPunches = weekPunches.filter(p => {
+          const pt = new Date(p.at);
+          return pt >= dayStart && pt <= dayEnd;
+        });
+        const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
+        dailyBreakdown.push({
+          day: dayNames[dayOfWeek],
+          date: dayStart.toISOString().split("T")[0],
+          hours,
+        });
+      }
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+
+      res.json({
+        weekStart: weekRange.start.toISOString(),
+        weekEnd: weekRange.end.toISOString(),
+        dailyBreakdown,
+        totalHours,
+        alreadyCertified: !!existingCert,
+      });
+    } catch (error: any) {
+      console.error("Weekly summary error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch weekly summary" });
+    }
+  });
+
+  // POST /api/employee/certify-week - Submit weekly certification
+  app.post("/api/employee/certify-week", requireEmployee, async (req, res) => {
+    try {
+      const employeeId = req.session.employeeId!;
+
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+      const dayName = dayFormatter.format(now);
+      if (dayName !== "Fri") {
+        return res.status(400).json({ message: "Certification is only available on Fridays" });
+      }
+
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const existing = await storage.getWeeklyCertification(employeeId, weekRange.start);
+      if (existing) {
+        return res.json({ certification: existing, message: "Already certified" });
+      }
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const certification = await storage.createWeeklyCertification({
+        employeeId,
+        companyId: employee.companyId,
+        weekStartDate: weekRange.start,
+        weekEndDate: weekRange.end,
+        totalHours: totalHours.toFixed(2),
+      });
+
+      res.json({ certification });
+    } catch (error: any) {
+      console.error("Certification error:", error);
+      res.status(400).json({ message: error.message || "Failed to certify" });
+    }
+  });
+
+  // GET /api/employee/check-friday - Check if today is Friday (for certification requirement)
+  app.get("/api/employee/check-friday", requireEmployee, async (req, res) => {
+    try {
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: tz,
+        weekday: "short",
+      });
+      const dayName = dayFormatter.format(now);
+      res.json({ isFriday: dayName === "Fri" });
+    } catch (error: any) {
+      res.status(400).json({ message: error.message || "Check failed" });
+    }
+  });
+
+  // GET /api/admin/certifications - Get weekly certifications for admin view
+  app.get("/api/admin/certifications", requireAdmin, async (req, res) => {
+    try {
+      const companyId = 1;
+      const company = await storage.getCompany(companyId);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const certifications = await storage.getWeeklyCertificationsByCompany(companyId);
+      const activeEmployees = await storage.getActiveEmployees(companyId);
+
+      const certsByEmployee = new Map<number, typeof certifications[0]>();
+      for (const cert of certifications) {
+        const certStart = new Date(cert.weekStartDate).getTime();
+        const weekStart = weekRange.start.getTime();
+        if (Math.abs(certStart - weekStart) < 86400000) {
+          certsByEmployee.set(cert.employeeId, cert);
+        }
+      }
+
+      const employeeStatuses = activeEmployees.map(emp => {
+        const cert = certsByEmployee.get(emp.id);
+        return {
+          employeeId: emp.id,
+          employeeName: emp.displayName || "Unknown",
+          certified: !!cert,
+          certifiedAt: cert?.certifiedAt || null,
+          totalHours: cert ? Number(cert.totalHours) : null,
+        };
+      });
+
+      const enriched = await Promise.all(
+        certifications.map(async (cert) => {
+          const employee = await storage.getEmployee(cert.employeeId);
+          return {
+            ...cert,
+            totalHours: Number(cert.totalHours),
+            employeeName: employee?.displayName || "Unknown",
+          };
+        })
+      );
+
+      res.json({
+        certifications: enriched,
+        currentWeek: {
+          weekStart: weekRange.start.toISOString(),
+          weekEnd: weekRange.end.toISOString(),
+          employeeStatuses,
+        },
+      });
+    } catch (error: any) {
+      console.error("Certifications fetch error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch certifications" });
+    }
+  });
+
+  // POST /api/kiosk/weekly-summary - Get weekly summary for kiosk certification
+  // Secured: requires kioskToken from verification
+  app.post("/api/kiosk/weekly-summary", async (req, res) => {
+    try {
+      const { employeeId, kioskToken } = req.body;
+      if (!employeeId || !kioskToken) {
+        return res.status(400).json({ message: "Employee ID and verification token required" });
+      }
+
+      if (!validateKioskToken(kioskToken, employeeId)) {
+        return res.status(401).json({ message: "Invalid or expired verification" });
+      }
+
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const tz = "America/New_York";
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dailyBreakdown: { day: string; date: string; hours: number }[] = [];
+
+      for (let d = new Date(weekRange.start); d <= weekRange.end; d = new Date(d.getTime() + 86400000)) {
+        const dayStart = new Date(d);
+        const dayOfWeek = dayStart.getUTCDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) continue;
+        const dayEnd = new Date(d.getTime() + 86400000 - 1);
+        const dayPunches = weekPunches.filter(p => {
+          const pt = new Date(p.at);
+          return pt >= dayStart && pt <= dayEnd;
+        });
+        const hours = calculateHoursFromPunches(dayPunches, dayEnd, dayStart);
+        dailyBreakdown.push({
+          day: dayNames[dayOfWeek],
+          date: dayStart.toISOString().split("T")[0],
+          hours,
+        });
+      }
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+      const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+
+      res.json({
+        weekStart: weekRange.start.toISOString(),
+        weekEnd: weekRange.end.toISOString(),
+        dailyBreakdown,
+        totalHours,
+        alreadyCertified: !!existingCert,
+      });
+    } catch (error: any) {
+      console.error("Kiosk weekly summary error:", error);
+      res.status(400).json({ message: error.message || "Failed to fetch weekly summary" });
+    }
+  });
+
+  // POST /api/kiosk/certify-week - Submit weekly certification from kiosk
+  // Secured: requires kioskToken from verification
+  app.post("/api/kiosk/certify-week", async (req, res) => {
+    try {
+      const { employeeId, kioskToken } = req.body;
+      if (!employeeId || !kioskToken) {
+        return res.status(400).json({ message: "Employee ID and verification token required" });
+      }
+
+      if (!validateKioskToken(kioskToken, employeeId)) {
+        return res.status(401).json({ message: "Invalid or expired verification" });
+      }
+
+      const tz = "America/New_York";
+      const now = new Date();
+      const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+      const dayName = dayFormatter.format(now);
+      if (dayName !== "Fri") {
+        return res.status(400).json({ message: "Certification is only available on Fridays" });
+      }
+
+      const employee = await storage.getEmployee(employeeId);
+      if (!employee) {
+        return res.status(404).json({ message: "Employee not found" });
+      }
+
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(404).json({ message: "Company not found" });
+      }
+
+      const { getWeekRange, calculateHoursFromPunches } = await import("@shared/rules");
+      const weekRange = getWeekRange(company.weekStartDay, tz);
+
+      const existing = await storage.getWeeklyCertification(employeeId, weekRange.start);
+      if (existing) {
+        return res.json({ certification: existing, message: "Already certified" });
+      }
+
+      const allPunches = await storage.getPunchesByEmployee(employeeId, 200);
+      const weekPunches = allPunches
+        .filter(p => {
+          const punchDate = new Date(p.at);
+          return punchDate >= weekRange.start && punchDate <= weekRange.end;
+        })
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+      const totalHours = calculateHoursFromPunches(weekPunches);
+
+      const certification = await storage.createWeeklyCertification({
+        employeeId,
+        companyId: employee.companyId,
+        weekStartDate: weekRange.start,
+        weekEndDate: weekRange.end,
+        totalHours: totalHours.toFixed(2),
+      });
+
+      res.json({ certification });
+    } catch (error: any) {
+      console.error("Kiosk certification error:", error);
+      res.status(400).json({ message: error.message || "Failed to certify" });
+    }
+  });
+
   // POST /api/employee/punch - Clock in/out from employee portal
   app.post("/api/employee/punch", requireEmployee, async (req, res) => {
     try {
@@ -2124,12 +2646,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`[PUNCH DEBUG] Employee ${employeeId} trying to ${type}. CurrentlyIn: ${currentlyIn}, Last punch: ${punches.length > 0 ? punches[0].type : 'none'}`);
       
-      const { validatePunchSequence, roundPunch } = await import("@shared/rules");
+      const { validatePunchSequence, roundPunch, getWeekRange } = await import("@shared/rules");
       const validation = validatePunchSequence(currentlyIn, type);
       
       if (!validation.valid) {
         console.log(`[PUNCH DEBUG] Validation failed: ${validation.error}`);
         return res.status(400).json({ message: validation.error });
+      }
+
+      if (type === "OUT") {
+        const tz = "America/New_York";
+        const now = new Date();
+        const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" });
+        const dayName = dayFormatter.format(now);
+        if (dayName === "Fri") {
+          const company = await storage.getCompany(1);
+          if (company && company.requireWeeklyCertification) {
+            const weekRange = getWeekRange(company.weekStartDay, tz);
+            const existingCert = await storage.getWeeklyCertification(employeeId, weekRange.start);
+            if (!existingCert) {
+              return res.status(403).json({ message: "Weekly hours certification required before clocking out on Friday.", requiresCertification: true });
+            }
+          }
+        }
       }
       
       // Create punch (no geolocation from portal)
@@ -2146,6 +2685,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const punch = await storage.createPunch(punchData);
       console.log(`[PUNCH DEBUG] Punch created successfully: ID ${punch.id}, Type ${punch.type}, JobId ${punch.jobId}`);
+      
+      // Emit PUNCH_RECORDED event to EPOCH + Kentro
+      emitPunchEvent(punch, employee).catch(err => {
+        console.error("Failed to emit punch event:", err);
+      });
+      
       res.json({ punch });
     } catch (error: any) {
       console.error("Punch error:", error);
@@ -2157,6 +2702,78 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/employee/logout", requireEmployee, async (req, res) => {
     req.session.employeeId = undefined;
     res.json({ message: "Logged out successfully" });
+  });
+
+  // ============================================================================
+  // EPOCH INBOUND WEBHOOKS (WorkerPersona Management)
+  // Time Clock does NOT create humans - it only consumes HUMAN_UPSERTED events
+  // ============================================================================
+
+  // POST /api/webhooks/human-upserted - Handle HUMAN_UPSERTED events from EPOCH
+  // Protected by Proteus HMAC signature verification
+  app.post("/api/webhooks/human-upserted", requireProteusAuth, async (req, res) => {
+    try {
+      const event = req.body;
+      
+      // Validate event structure
+      if (!event || event.eventType !== "HUMAN_UPSERTED") {
+        return res.status(400).json({ message: "Invalid event type. Expected HUMAN_UPSERTED" });
+      }
+      
+      const payload = event.payload;
+      if (!payload || !payload.canonicalId) {
+        return res.status(400).json({ message: "Missing required field: payload.canonicalId" });
+      }
+      
+      const { canonicalId, displayName, email, status, siteId } = payload;
+      
+      // Validate required fields
+      if (!displayName || !email) {
+        return res.status(400).json({ message: "Missing required fields: displayName, email" });
+      }
+      
+      // Map status to clockStatus (active → enabled/true)
+      const clockEnabled = status === "active";
+      
+      // Get company (single-tenant)
+      const company = await storage.getCompany(1);
+      if (!company) {
+        return res.status(500).json({ message: "Company not found" });
+      }
+      
+      // Get default site if not specified
+      let assignedSiteId = siteId;
+      if (!assignedSiteId) {
+        const sites = await storage.getSitesByCompany(company.id);
+        if (sites.length > 0) {
+          assignedSiteId = sites[0].id;
+        }
+      }
+      
+      // Idempotent upsert: if worker exists for canonicalId → update, else create
+      const { employee, created } = await storage.upsertEmployeeByCanonicalId(canonicalId, {
+        companyId: company.id,
+        siteId: assignedSiteId,
+        displayName,
+        email,
+        pinHash: "", // PIN will be set separately by admin
+        active: clockEnabled,
+        role: "employee",
+      });
+      
+      if (process.env.NODE_ENV === "development") {
+        console.log(`[HUMAN_UPSERTED] ${created ? "Created" : "Updated"} worker: ${employee.displayName} (canonicalId: ${canonicalId})`);
+      }
+      
+      res.status(created ? 201 : 200).json({
+        message: created ? "WorkerPersona created" : "WorkerPersona updated",
+        employeeId: employee.id,
+        canonicalId,
+      });
+    } catch (error: any) {
+      console.error("[HUMAN_UPSERTED] Error:", error);
+      res.status(500).json({ message: error.message || "Failed to process HUMAN_UPSERTED event" });
+    }
   });
 
   const httpServer = createServer(app);
